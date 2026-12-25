@@ -1,6 +1,6 @@
 [package]
 name = "fluxdm"
-version = "0.5.0"
+version = "0.6.0"
 description = "FluxDM — Fast Multi-Segment Download Manager"
 authors = ["FluxDM"]
 edition = "2021"

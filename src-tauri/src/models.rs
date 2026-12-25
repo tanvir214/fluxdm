@@ -213,6 +213,23 @@ pub struct AddDownloadRequest {
     pub confirm: Option<bool>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchLinkItem {
+    pub url: String,
+    pub file_name: Option<String>,
+    pub referer: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchDownloadPayload {
+    pub items: Vec<BatchLinkItem>,
+    pub page_url: Option<String>,
+    pub cookies: Option<String>,
+    pub user_agent: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshUrlRequest {

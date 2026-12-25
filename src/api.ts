@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddDownloadRequest,
   AppSettings,
+  BatchDownloadPayload,
   DownloadItem,
   ProbeResult,
   ProgressEventPayload,
@@ -63,4 +64,7 @@ export const api = {
 
   onConfirmRequest: (handler: (req: AddDownloadRequest) => void): Promise<UnlistenFn> =>
     listen<AddDownloadRequest>("downloads:confirm", (e) => handler(e.payload)),
+
+  onBatchRequest: (handler: (payload: BatchDownloadPayload) => void): Promise<UnlistenFn> =>
+    listen<BatchDownloadPayload>("downloads:batch", (e) => handler(e.payload)),
 };

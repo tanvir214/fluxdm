@@ -126,6 +126,19 @@ export interface ProgressEventPayload {
   activeCount: number;
 }
 
+export interface BatchLinkItem {
+  url: string;
+  fileName?: string | null;
+  referer?: string | null;
+}
+
+export interface BatchDownloadPayload {
+  items: BatchLinkItem[];
+  pageUrl?: string | null;
+  cookies?: string | null;
+  userAgent?: string | null;
+}
+
 export type FilterKey =
   | "all"
   | "cat:Compressed"

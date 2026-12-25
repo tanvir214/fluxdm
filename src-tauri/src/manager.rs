@@ -5,8 +5,8 @@ use crate::hls::{looks_like_hls, resolve_ffmpeg, run_hls_download};
 use crate::ytdlp::{looks_like_ytdlp_url, run_ytdlp_download};
 use crate::models::{
     default_bridge_token, detect_category, sanitize_filename, unique_path, AddDownloadRequest,
-    AppSettings, DownloadItem, DownloadProgressItem, DownloadStatus, ProbeResult,
-    ProgressEventPayload, RefreshUrlRequest,
+    AppSettings, BatchDownloadPayload, DownloadItem, DownloadProgressItem, DownloadStatus,
+    ProbeResult, ProgressEventPayload, RefreshUrlRequest,
 };
 use crate::throttle::RateLimiter;
 use std::collections::HashMap;
@@ -99,6 +99,20 @@ impl DownloadManager {
         self.app
             .emit("downloads:confirm", &req)
             .map_err(|e| format!("failed to emit confirm dialog: {}", e))
+    }
+
+    pub fn request_batch(&self, payload: BatchDownloadPayload) -> Result<(), String> {
+        if payload.items.is_empty() {
+            return Err("No valid links were provided.".to_string());
+        }
+        if let Some(win) = self.app.get_webview_window("main") {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+        self.app
+            .emit("downloads:batch", &payload)
+            .map_err(|e| format!("failed to emit batch dialog: {}", e))
     }
 
     pub fn list_downloads(&self) -> Result<Vec<DownloadItem>, String> {

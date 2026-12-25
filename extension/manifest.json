@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "FluxDM Integration",
-  "version": "0.5.0",
-  "description": "Auto-grab downloads with file-type filters, right-click menu, and floating video download button for FluxDM.",
+  "version": "0.6.0",
+  "description": "Auto-grab downloads, batch selected links, and IDM-style YouTube quality picker for FluxDM.",
   "permissions": [
     "downloads",
     "webRequest",
@@ -10,7 +10,8 @@
     "storage",
     "activeTab",
     "tabs",
-    "contextMenus"
+    "contextMenus",
+    "scripting"
   ],
   "host_permissions": [
     "<all_urls>",

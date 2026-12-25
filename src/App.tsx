@@ -14,6 +14,7 @@ import { api } from "./api";
 import type {
   AddDownloadRequest,
   AppSettings,
+  BatchDownloadPayload,
   DownloadItem,
   FilterKey,
 } from "./types";
@@ -22,6 +23,7 @@ import { Sidebar } from "./components/Sidebar";
 import { DownloadTable } from "./components/DownloadTable";
 import { DetailDrawer } from "./components/DetailDrawer";
 import { AddDownloadModal } from "./components/AddDownloadModal";
+import { BatchDownloadModal } from "./components/BatchDownloadModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { RefreshUrlModal } from "./components/RefreshUrlModal";
 import { DeleteModal } from "./components/DeleteModal";
@@ -31,7 +33,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultMaxConnections: 8,
   maxConcurrentDownloads: 3,
   speedLimitBytesPerSec: 0,
-  defaultUserAgent: "FluxDM/0.5",
+  defaultUserAgent: "FluxDM/0.6",
   autoStartQueued: true,
   browserBridgeEnabled: true,
   browserBridgePort: 47291,
@@ -49,6 +51,7 @@ export default function App() {
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [confirmQueue, setConfirmQueue] = useState<AddDownloadRequest[]>([]);
+  const [batchPayload, setBatchPayload] = useState<BatchDownloadPayload | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [refreshTarget, setRefreshTarget] = useState<DownloadItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DownloadItem | null>(null);
@@ -76,6 +79,7 @@ export default function App() {
     let unlistenChanged: (() => void) | undefined;
     let unlistenCompleted: (() => void) | undefined;
     let unlistenConfirm: (() => void) | undefined;
+    let unlistenBatch: (() => void) | undefined;
 
     void api.onProgress((payload) => {
       setTotalSpeed(payload.totalSpeed);
@@ -119,11 +123,18 @@ export default function App() {
       unlistenConfirm = fn;
     });
 
+    void api.onBatchRequest((payload) => {
+      setBatchPayload(payload);
+    }).then((fn) => {
+      unlistenBatch = fn;
+    });
+
     return () => {
       unlistenProgress?.();
       unlistenChanged?.();
       unlistenCompleted?.();
       unlistenConfirm?.();
+      unlistenBatch?.();
     };
   }, [refreshList, showToast]);
 
@@ -137,6 +148,7 @@ export default function App() {
       if (e.key === "Escape") {
         setShowAddModal(false);
         setConfirmQueue((prev) => prev.slice(1));
+        setBatchPayload(null);
         setShowSettings(false);
         setRefreshTarget(null);
         setDeleteTarget(null);
@@ -378,6 +390,20 @@ export default function App() {
       </footer>
 
       {/* Modals */}
+      {batchPayload && (
+        <BatchDownloadModal
+          settings={settings}
+          payload={batchPayload}
+          onClose={() => setBatchPayload(null)}
+          onStartBatch={async (requests) => {
+            for (const req of requests) {
+              await api.addDownload(req);
+            }
+            await refreshList();
+            showToast(`Added ${requests.length} download(s)`);
+          }}
+        />
+      )}
       {confirmQueue.length > 0 && (
         <AddDownloadModal
           key={`confirm-${confirmQueue[0].url}-${confirmQueue.length}`}

@@ -149,17 +149,38 @@ pub async fn open_file(path: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn show_in_folder(path: String) -> Result<(), String> {
-    let target = Path::new(&path);
+    let normalized = path.replace('/', "\\");
+    let target = Path::new(&normalized);
     #[cfg(target_os = "windows")]
     {
-        if target.exists() {
-            Command::new("explorer")
-                .args([format!("/select,{}", path)])
+        use std::os::windows::process::CommandExt;
+
+        // Resolve actual output file (handles yt-dlp merging to .mkv/.webm/.mp3).
+        let resolved = if target.exists() {
+            Some(normalized.clone())
+        } else if let (Some(parent), Some(stem)) = (target.parent(), target.file_stem()) {
+            let stem_s = stem.to_string_lossy();
+            ["mp4", "mkv", "webm", "mp3", "m4a", "opus"]
+                .iter()
+                .map(|ext| parent.join(format!("{}.{}", stem_s, ext)))
+                .find(|p| p.exists())
+                .map(|p| p.to_string_lossy().replace('/', "\\"))
+        } else {
+            None
+        };
+
+        if let Some(file_path) = resolved {
+            // explorer.exe requires quotes around the path only, NOT around `/select,`.
+            let arg = format!("/select,\"{}\"", file_path);
+            Command::new("explorer.exe")
+                .raw_arg(arg)
                 .spawn()
                 .map_err(|e| format!("Failed to open Explorer: {}", e))?;
         } else if let Some(parent) = target.parent() {
-            Command::new("explorer")
-                .arg(parent)
+            let dir_path = parent.to_string_lossy().replace('/', "\\");
+            let arg = format!("\"{}\"", dir_path);
+            Command::new("explorer.exe")
+                .raw_arg(arg)
                 .spawn()
                 .map_err(|e| format!("Failed to open folder: {}", e))?;
         }

@@ -1,9 +1,16 @@
 use crate::manager::DownloadManager;
-use crate::models::AddDownloadRequest;
-use std::sync::Arc;
+use crate::models::{AddDownloadRequest, BatchDownloadPayload, ProbeResult};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
+
+fn probe_cache() -> &'static Mutex<HashMap<String, (Instant, ProbeResult)>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (Instant, ProbeResult)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 /// Starts a lightweight localhost HTTP bridge (`127.0.0.1:<port>`)
 /// so the FluxDM Chrome/Edge extension can send downloads and `.m3u8` streams
@@ -161,7 +168,7 @@ async fn handle_connection(mut stream: TcpStream, manager: Arc<DownloadManager>)
             &mut stream,
             "200 OK",
             origin.as_deref(),
-            r#"{"ok":true,"app":"FluxDM","version":"0.5.0"}"#,
+            r#"{"ok":true,"app":"FluxDM","version":"0.6.0"}"#,
         )
         .await;
     }
@@ -183,7 +190,7 @@ async fn handle_connection(mut stream: TcpStream, manager: Arc<DownloadManager>)
             "ok": true,
             "token": s.browser_bridge_token,
             "port": s.browser_bridge_port,
-            "version": "0.5.0"
+            "version": "0.6.0"
         })
         .to_string();
         return send_json(&mut stream, "200 OK", origin.as_deref(), &payload).await;
@@ -205,6 +212,74 @@ async fn handle_connection(mut stream: TcpStream, manager: Arc<DownloadManager>)
         let count = manager.list_downloads().map(|l| l.len()).unwrap_or(0);
         let payload = serde_json::json!({ "ok": true, "downloads": count }).to_string();
         return send_json(&mut stream, "200 OK", origin.as_deref(), &payload).await;
+    }
+
+    // Cached probe endpoint so the browser extension can show IDM-style YouTube quality options directly!
+    if method == "POST" && path == "/api/probe" {
+        let req_val: serde_json::Value = match serde_json::from_slice(body_bytes) {
+            Ok(v) => v,
+            Err(e) => {
+                let payload = serde_json::json!({ "error": format!("invalid JSON: {}", e) }).to_string();
+                return send_json(&mut stream, "400 Bad Request", origin.as_deref(), &payload).await;
+            }
+        };
+        let url = req_val
+            .get("url")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if url.is_empty() {
+            return send_json(&mut stream, "400 Bad Request", origin.as_deref(), r#"{"error":"missing url"}"#).await;
+        }
+        let referer = req_val.get("referer").and_then(|v| v.as_str());
+        let ua = req_val.get("userAgent").and_then(|v| v.as_str());
+        let cookies = req_val.get("cookies").and_then(|v| v.as_str());
+
+        let cached_opt = probe_cache().lock().unwrap().get(&url).cloned();
+        if let Some((ts, cached)) = cached_opt {
+            if ts.elapsed() < Duration::from_secs(300) {
+                let payload = serde_json::to_string(&cached).unwrap_or_else(|_| "{}".to_string());
+                return send_json(&mut stream, "200 OK", origin.as_deref(), &payload).await;
+            }
+        }
+
+        match manager.probe(&url, referer, ua, cookies).await {
+            Ok(res) => {
+                probe_cache()
+                    .lock()
+                    .unwrap()
+                    .insert(url, (Instant::now(), res.clone()));
+                let payload = serde_json::to_string(&res).unwrap_or_else(|_| "{}".to_string());
+                return send_json(&mut stream, "200 OK", origin.as_deref(), &payload).await;
+            }
+            Err(e) => {
+                let payload = serde_json::json!({ "error": e }).to_string();
+                return send_json(&mut stream, "400 Bad Request", origin.as_deref(), &payload).await;
+            }
+        }
+    }
+
+    // Batch links endpoint for "Download selected links with FluxDM" & "Download all links".
+    if method == "POST" && path == "/api/add-batch" {
+        let payload: BatchDownloadPayload = match serde_json::from_slice(body_bytes) {
+            Ok(p) => p,
+            Err(e) => {
+                let err = serde_json::json!({ "error": format!("invalid JSON: {}", e) }).to_string();
+                return send_json(&mut stream, "400 Bad Request", origin.as_deref(), &err).await;
+            }
+        };
+        let count = payload.items.len();
+        match manager.request_batch(payload) {
+            Ok(()) => {
+                let resp = serde_json::json!({ "ok": true, "count": count }).to_string();
+                return send_json(&mut stream, "200 OK", origin.as_deref(), &resp).await;
+            }
+            Err(e) => {
+                let err = serde_json::json!({ "error": e }).to_string();
+                return send_json(&mut stream, "400 Bad Request", origin.as_deref(), &err).await;
+            }
+        }
     }
 
     if method == "POST" && (path == "/api/add" || path == "/api/add-hls") {

@@ -172,6 +172,16 @@ function registerContextMenus() {
       contexts: ["link", "video", "audio", "image"],
     });
     chrome.contextMenus.create({
+      id: "fluxdm-download-selected",
+      title: "Download selected links with FluxDM",
+      contexts: ["selection"],
+    });
+    chrome.contextMenus.create({
+      id: "fluxdm-download-all",
+      title: "Download all links on page with FluxDM",
+      contexts: ["page"],
+    });
+    chrome.contextMenus.create({
       id: "fluxdm-download-page-media",
       title: "Grab detected video stream with FluxDM",
       contexts: ["page"],
@@ -276,8 +286,143 @@ chrome.downloads.onDeterminingFilename.addListener((downloadItem, suggest) => {
   })();
 });
 
+async function probeInFluxDM(url, referer, cookies, allowRetryPair = true) {
+  const config = await getConfig();
+  let token = config.token;
+  if (!token) token = await autoPair(true);
+  if (!token) return { ok: false, error: "FluxDM is offline" };
+  try {
+    const res = await fetch(`${getBaseUrl(config)}/api/probe`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-FluxDM-Token": token,
+      },
+      body: JSON.stringify({
+        url,
+        referer: referer || undefined,
+        userAgent: navigator.userAgent,
+        cookies: cookies || undefined,
+      }),
+    });
+    if (res.status === 401 && allowRetryPair) {
+      const fresh = await autoPair(true);
+      if (fresh) return probeInFluxDM(url, referer, cookies, false);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: "FluxDM is offline" };
+  }
+}
+
+async function sendBatchToFluxDM(payload, allowRetryPair = true) {
+  const config = await getConfig();
+  let token = config.token;
+  if (!token) token = await autoPair(true);
+  if (!token) return { ok: false, error: "FluxDM is offline" };
+  try {
+    const res = await fetch(`${getBaseUrl(config)}/api/add-batch`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-FluxDM-Token": token,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (res.status === 401 && allowRetryPair) {
+      const fresh = await autoPair(true);
+      if (fresh) return sendBatchToFluxDM(payload, false);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: "FluxDM is offline" };
+  }
+}
+
+async function collectLinksFromTab(tabId, onlySelected) {
+  const results = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: false },
+    args: [onlySelected],
+    func: (selectedOnly) => {
+      const seen = new Set();
+      const out = [];
+      const add = (href, label) => {
+        if (!href) return;
+        let url;
+        try {
+          url = new URL(href, window.location.href).href;
+        } catch {
+          return;
+        }
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return;
+        if (seen.has(url)) return;
+        seen.add(url);
+        const cleanLabel = String(label || "").trim().replace(/\s+/g, " ").slice(0, 100);
+        out.push({
+          url,
+          fileName: cleanLabel && /\.[a-z0-9]{2,5}$/i.test(cleanLabel) ? cleanLabel : undefined,
+          referer: window.location.href,
+        });
+      };
+
+      if (selectedOnly) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+          for (let i = 0; i < sel.rangeCount; i++) {
+            const range = sel.getRangeAt(i);
+            const anchors = document.querySelectorAll("a[href]");
+            for (const a of anchors) {
+              try {
+                if (range.intersectsNode(a)) {
+                  add(a.href, a.textContent);
+                }
+              } catch {
+                // ignore
+              }
+            }
+          }
+          // Also capture plain-text URLs highlighted by the user.
+          const text = sel.toString();
+          const urlMatches = text.match(/https?:\/\/[^\s"'<>]+/gi) || [];
+          for (const m of urlMatches) {
+            add(m.replace(/[),.;]+$/, ""), "");
+          }
+        }
+      } else {
+        const anchors = document.querySelectorAll("a[href]");
+        for (const a of anchors) {
+          add(a.href, a.textContent);
+          if (out.length >= 250) break;
+        }
+      }
+      return out;
+    },
+  });
+  return results?.[0]?.result || [];
+}
+
 // Right-click context menus.
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (
+    (info.menuItemId === "fluxdm-download-selected" || info.menuItemId === "fluxdm-download-all") &&
+    tab?.id >= 0
+  ) {
+    const onlySelected = info.menuItemId === "fluxdm-download-selected";
+    const items = await collectLinksFromTab(tab.id, onlySelected).catch(() => []);
+    if (!items || items.length === 0) return;
+    const cookies = tab.url ? await getCookieHeader(tab.url) : "";
+    await sendBatchToFluxDM({
+      items,
+      pageUrl: tab.url || undefined,
+      cookies: cookies || undefined,
+      userAgent: navigator.userAgent,
+    });
+    return;
+  }
   if (info.menuItemId === "fluxdm-download-target") {
     const targetUrl = info.linkUrl || info.srcUrl;
     if (!targetUrl || (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://"))) {
@@ -444,9 +589,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         cookies: cookies || undefined,
         isHls,
         isYtdlp,
+        ytdlpFormat: msg.ytdlpFormat || undefined,
         startImmediately: true,
         confirm: Boolean(config.askBeforeDownload),
       });
+      sendResponse(res);
+      return;
+    }
+
+    if (msg.type === "PROBE_VIDEO") {
+      const cookies = await getCookieHeader(msg.url);
+      const res = await probeInFluxDM(msg.url, msg.referer || sender?.tab?.url, cookies);
       sendResponse(res);
       return;
     }

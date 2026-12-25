@@ -248,6 +248,7 @@
         fileName: item.fileName,
         isHls: Boolean(item.isHls),
         isYtdlp: Boolean(item.isYtdlp),
+        ytdlpFormat: item.ytdlpFormat || undefined,
         referer: item.referer || window.location.href,
         tabUrl: window.location.href,
         tabTitle: document.title,
@@ -293,31 +294,93 @@
     hideOverlay();
   });
 
+  function renderMenuItems(list) {
+    menu.innerHTML = "";
+    for (const c of list) {
+      const btn = document.createElement("button");
+      btn.className = "menu-item";
+      const nameSpan = document.createElement("span");
+      nameSpan.className = "menu-name";
+      nameSpan.textContent = c.label || c.fileName || "stream";
+      nameSpan.title = c.url;
+      btn.appendChild(nameSpan);
+
+      const tag = document.createElement("span");
+      tag.className = "badge";
+      tag.textContent = c.badge || (c.isYtdlp ? "YT" : c.isHls ? "HLS" : formatBytes(c.size) || "MEDIA");
+      btn.appendChild(tag);
+
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        sendSelected(c);
+      });
+      menu.appendChild(btn);
+    }
+  }
+
   pill.addEventListener("click", (e) => {
     if (e.target === closeEl) return;
     e.stopPropagation();
 
+    if (dropdownOpen) {
+      dropdownOpen = false;
+      menu.classList.remove("open");
+      return;
+    }
+
+    const pageUrl = window.location.href;
+
+    // On YouTube & supported video sites, fetch real quality options + sizes directly (IDM-style)!
+    if (isVideoSitePage(pageUrl)) {
+      const cleanTitle = (document.title || "video")
+        .replace(/\s*-\s*YouTube$/i, "")
+        .replace(/[<>:"/\\|?*]+/g, "_")
+        .trim()
+        .slice(0, 100);
+      const baseName = `${cleanTitle || "video"}.mp4`;
+
+      menu.innerHTML = `<div class="status">Loading quality options...</div>`;
+      dropdownOpen = true;
+      menu.classList.add("open");
+
+      chrome.runtime.sendMessage(
+        { type: "PROBE_VIDEO", url: pageUrl, referer: pageUrl },
+        (probeRes) => {
+          if (
+            probeRes &&
+            probeRes.ok &&
+            probeRes.data &&
+            Array.isArray(probeRes.data.hlsVariants) &&
+            probeRes.data.hlsVariants.length > 0
+          ) {
+            const fileTitle = probeRes.data.fileName || baseName;
+            const opts = probeRes.data.hlsVariants.map((v) => ({
+              url: pageUrl,
+              fileName: v.url === "audio:mp3" ? fileTitle.replace(/\.mp4$/i, ".mp3") : fileTitle,
+              label: v.label,
+              badge: v.url === "audio:mp3" ? "MP3" : "MP4",
+              isHls: false,
+              isYtdlp: true,
+              ytdlpFormat: v.url,
+            }));
+            renderMenuItems(opts);
+          } else {
+            // Fallback quick presets if probe is slow or offline.
+            renderMenuItems([
+              { url: pageUrl, fileName: baseName, label: "Best Quality · MP4", badge: "HD", isYtdlp: true, ytdlpFormat: "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b" },
+              { url: pageUrl, fileName: baseName, label: "1080p HD · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b" },
+              { url: pageUrl, fileName: baseName, label: "720p HD · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b" },
+              { url: pageUrl, fileName: baseName.replace(/\.mp4$/i, ".mp3"), label: "Audio Only · MP3", badge: "MP3", isYtdlp: true, ytdlpFormat: "audio:mp3" },
+            ]);
+          }
+        },
+      );
+      return;
+    }
+
     chrome.runtime.sendMessage({ type: "GET_MEDIA" }, (res) => {
       const candidates = [];
       const seen = new Set();
-
-      // Always offer yt-dlp page grab on YouTube and supported video sites first!
-      const pageUrl = window.location.href;
-      if (isVideoSitePage(pageUrl)) {
-        const cleanTitle = (document.title || "video")
-          .replace(/\s*-\s*YouTube$/i, "")
-          .replace(/[<>:"/\\|?*]+/g, "_")
-          .trim()
-          .slice(0, 100);
-        candidates.push({
-          url: pageUrl,
-          fileName: `${cleanTitle || "video"}.mp4`,
-          isHls: false,
-          isYtdlp: true,
-          size: null,
-        });
-        seen.add(pageUrl);
-      }
 
       if (res && Array.isArray(res.items)) {
         for (const it of res.items) {
@@ -345,30 +408,9 @@
         return;
       }
 
-      // Show sleek stream picker dropdown when multiple streams are detected.
-      menu.innerHTML = "";
-      for (const c of candidates) {
-        const btn = document.createElement("button");
-        btn.className = "menu-item";
-        const nameSpan = document.createElement("span");
-        nameSpan.className = "menu-name";
-        nameSpan.textContent = c.fileName || "stream";
-        nameSpan.title = c.url;
-        btn.appendChild(nameSpan);
-
-        const tag = document.createElement("span");
-        tag.className = "badge";
-        tag.textContent = c.isYtdlp ? "HD" : c.isHls ? "HLS" : formatBytes(c.size) || "MEDIA";
-        btn.appendChild(tag);
-
-        btn.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          sendSelected(c);
-        });
-        menu.appendChild(btn);
-      }
-      dropdownOpen = !dropdownOpen;
-      menu.classList.toggle("open", dropdownOpen);
+      renderMenuItems(candidates);
+      dropdownOpen = true;
+      menu.classList.add("open");
     });
   });
 

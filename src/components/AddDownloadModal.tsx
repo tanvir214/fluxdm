@@ -32,7 +32,9 @@ export function AddDownloadModal({
   const userAgent = initialRequest?.userAgent ?? "";
   const cookies = initialRequest?.cookies ?? "";
 
-  const [selectedVariantUrl, setSelectedVariantUrl] = useState("");
+  const [selectedVariantUrl, setSelectedVariantUrl] = useState(
+    initialRequest?.ytdlpFormat ?? "",
+  );
   const [probing, setProbing] = useState(false);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [probeError, setProbeError] = useState<string | null>(null);
@@ -58,7 +60,11 @@ export function AddDownloadModal({
       });
       setCategory((prev) => (prev === "Auto" || res.isYtdlp ? res.category : prev));
       if ((res.isHls || res.isYtdlp) && res.hlsVariants.length > 0) {
-        setSelectedVariantUrl(res.hlsVariants[0].url);
+        setSelectedVariantUrl((prev) =>
+          prev && res.hlsVariants.some((v) => v.url === prev)
+            ? prev
+            : res.hlsVariants[0].url,
+        );
       } else {
         setSelectedVariantUrl("");
       }

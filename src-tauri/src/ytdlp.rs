@@ -95,44 +95,106 @@ fn default_quality_options() -> Vec<HlsVariant> {
     ]
 }
 
+fn format_approx_size(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 * 1024 {
+        format!("~{:.2} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+    } else if bytes >= 1024 * 1024 {
+        format!("~{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("~{:.0} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("~{} B", bytes)
+    }
+}
+
+fn estimate_format_bytes(f: &serde_json::Value, duration_secs: f64) -> Option<u64> {
+    if let Some(sz) = f.get("filesize").and_then(|v| v.as_u64()) {
+        if sz > 0 {
+            return Some(sz);
+        }
+    }
+    if let Some(sz) = f.get("filesize_approx").and_then(|v| v.as_u64()) {
+        if sz > 0 {
+            return Some(sz);
+        }
+    }
+    if duration_secs > 0.0 {
+        if let Some(tbr) = f.get("tbr").and_then(|v| v.as_f64()) {
+            if tbr > 0.0 {
+                // tbr is in kilobits per second.
+                return Some(((tbr * 1000.0 / 8.0) * duration_secs) as u64);
+            }
+        }
+    }
+    None
+}
+
 fn build_quality_options_from_json(json: &serde_json::Value) -> Vec<HlsVariant> {
-    let mut heights = std::collections::BTreeSet::new();
+    let duration_secs = json.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let mut best_audio_bytes: u64 = 0;
+    let mut per_height: std::collections::BTreeMap<u64, (u64, u64)> =
+        std::collections::BTreeMap::new(); // height -> (best_size_bytes, max_fps)
+
     if let Some(formats) = json.get("formats").and_then(|v| v.as_array()) {
         for f in formats {
             let vcodec = f.get("vcodec").and_then(|v| v.as_str()).unwrap_or("none");
+            let acodec = f.get("acodec").and_then(|v| v.as_str()).unwrap_or("none");
+            let est = estimate_format_bytes(f, duration_secs).unwrap_or(0);
+
+            if vcodec == "none" && acodec != "none" {
+                if est > best_audio_bytes {
+                    best_audio_bytes = est;
+                }
+                continue;
+            }
             if vcodec == "none" {
                 continue;
             }
             if let Some(h) = f.get("height").and_then(|v| v.as_u64()) {
                 if h >= 144 {
-                    heights.insert(h);
+                    let fps = f.get("fps").and_then(|v| v.as_f64()).unwrap_or(0.0) as u64;
+                    let ext = f.get("ext").and_then(|v| v.as_str()).unwrap_or("");
+                    let entry = per_height.entry(h).or_insert((0, 0));
+                    // Prefer mp4/reasonable size estimate.
+                    if est > 0 && (entry.0 == 0 || ext == "mp4" || est > entry.0) {
+                        entry.0 = est;
+                    }
+                    if fps > entry.1 {
+                        entry.1 = fps;
+                    }
                 }
             }
         }
     }
 
-    if heights.is_empty() {
+    if per_height.is_empty() {
         return default_quality_options();
     }
 
-    let mut opts = vec![HlsVariant {
-        url: "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b".to_string(),
-        resolution: None,
-        bandwidth: 100_000,
-        label: "Best Quality (Auto MP4)".to_string(),
-    }];
+    let mut opts = Vec::new();
+    let heights_desc: Vec<(u64, (u64, u64))> = per_height.into_iter().rev().collect();
 
-    // Offer available heights sorted highest to lowest.
-    for h in heights.into_iter().rev() {
-        if !matches!(h, 2160 | 1440 | 1080 | 720 | 480 | 360 | 240 | 144) && opts.len() >= 6 {
+    for (h, (v_bytes, fps)) in &heights_desc {
+        if !matches!(*h, 2160 | 1440 | 1080 | 720 | 480 | 360 | 240 | 144) && opts.len() >= 6 {
             continue;
         }
-        let label = match h {
-            2160 => "2160p 4K (MP4)".to_string(),
-            1440 => "1440p 2K (MP4)".to_string(),
-            1080 => "1080p Full HD (MP4)".to_string(),
-            720 => "720p HD (MP4)".to_string(),
-            _ => format!("{}p (MP4)", h),
+        let fps_tag = if *fps >= 50 { format!("{}", fps) } else { String::new() };
+        let res_name = match *h {
+            2160 => format!("2160p{} 4K", fps_tag),
+            1440 => format!("1440p{} 2K", fps_tag),
+            1080 => format!("1080p{} HD", fps_tag),
+            720 => format!("720p{} HD", fps_tag),
+            _ => format!("{}p{}", h, fps_tag),
+        };
+        let total_est = if *v_bytes > 0 {
+            *v_bytes + best_audio_bytes
+        } else {
+            0
+        };
+        let label = if total_est > 0 {
+            format!("{} · MP4 · {}", res_name, format_approx_size(total_est))
+        } else {
+            format!("{} · MP4", res_name)
         };
         opts.push(HlsVariant {
             url: format!(
@@ -140,16 +202,21 @@ fn build_quality_options_from_json(json: &serde_json::Value) -> Vec<HlsVariant> 
                 h = h
             ),
             resolution: Some(format!("{}p", h)),
-            bandwidth: h,
+            bandwidth: *h,
             label,
         });
     }
 
+    let audio_label = if best_audio_bytes > 0 {
+        format!("Audio Only · MP3 · {}", format_approx_size(best_audio_bytes))
+    } else {
+        "Audio Only · MP3".to_string()
+    };
     opts.push(HlsVariant {
         url: "audio:mp3".to_string(),
         resolution: None,
         bandwidth: 1,
-        label: "Audio Only (MP3)".to_string(),
+        label: audio_label,
     });
     opts
 }
