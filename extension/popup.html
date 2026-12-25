@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>FluxDM</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="brand">
+        <span class="dot" id="statusDot"></span>
+        <span>FluxDM</span>
+      </div>
+      <span class="status-label" id="statusLabel">Checking...</span>
+    </header>
+
+    <section class="card">
+      <label class="toggle-row">
+        <span>Intercept browser downloads</span>
+        <input type="checkbox" id="interceptToggle" />
+      </label>
+
+      <div class="field">
+        <label for="tokenInput">Pairing Token</label>
+        <div class="row">
+          <input type="password" id="tokenInput" placeholder="Paste token from FluxDM Settings" />
+          <button id="saveTokenBtn" class="btn-secondary">Save</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="media-section">
+      <div class="section-head">Detected Streams & Media</div>
+      <div id="mediaList" class="media-list">
+        <div class="empty">No streams detected on this tab yet. Play a video to sniff `.m3u8` / `.mp4` links.</div>
+      </div>
+    </section>
+
+    <div id="feedback" class="feedback hidden"></div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

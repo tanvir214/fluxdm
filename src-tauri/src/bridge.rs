@@ -1,0 +1,206 @@
+use crate::manager::DownloadManager;
+use crate::models::AddDownloadRequest;
+use std::sync::Arc;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::watch;
+
+/// Starts a lightweight localhost HTTP bridge (`127.0.0.1:<port>`)
+/// so the FluxDM Chrome/Edge extension can send downloads and `.m3u8` streams
+/// with cookies, Referer, and User-Agent without registry/native-host setup.
+pub fn spawn_bridge(manager: Arc<DownloadManager>, port: u16) -> watch::Sender<bool> {
+    let (stop_tx, mut stop_rx) = watch::channel(false);
+
+    tauri::async_runtime::spawn(async move {
+        let addr = format!("127.0.0.1:{}", port);
+        let listener = match TcpListener::bind(&addr).await {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!("[FluxDM bridge] failed to bind {}: {}", addr, e);
+                return;
+            }
+        };
+
+        loop {
+            tokio::select! {
+                _ = stop_rx.changed() => {
+                    if *stop_rx.borrow() {
+                        break;
+                    }
+                }
+                accept_res = listener.accept() => {
+                    match accept_res {
+                        Ok((stream, _)) => {
+                            let mgr = manager.clone();
+                            tokio::spawn(async move {
+                                let _ = handle_connection(stream, mgr).await;
+                            });
+                        }
+                        Err(_) => {
+                            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                        }
+                    }
+                }
+            }
+        }
+    });
+
+    stop_tx
+}
+
+fn origin_allowed(origin: Option<&str>) -> bool {
+    match origin {
+        None => true, // Non-browser local client (still requires token for mutations).
+        Some(o) => {
+            let low = o.to_ascii_lowercase();
+            low.starts_with("chrome-extension://")
+                || low.starts_with("moz-extension://")
+                || low.starts_with("extension://")
+                || low.starts_with("http://localhost")
+                || low.starts_with("http://127.0.0.1")
+        }
+    }
+}
+
+async fn send_json(
+    stream: &mut TcpStream,
+    status: &str,
+    origin: Option<&str>,
+    body: &str,
+) -> std::io::Result<()> {
+    let allow_origin = origin.unwrap_or("*");
+    let resp = format!(
+        "HTTP/1.1 {}\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: {}\r\nAccess-Control-Allow-Headers: Content-Type, X-FluxDM-Token\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        status,
+        allow_origin,
+        body.len(),
+        body
+    );
+    stream.write_all(resp.as_bytes()).await
+}
+
+async fn handle_connection(mut stream: TcpStream, manager: Arc<DownloadManager>) -> std::io::Result<()> {
+    let mut buf = Vec::with_capacity(4096);
+    let mut tmp = [0u8; 4096];
+
+    let header_end = loop {
+        let n = stream.read(&mut tmp).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+        if buf.len() > 64 * 1024 {
+            return send_json(&mut stream, "431 Request Header Fields Too Large", None, r#"{"error":"headers too large"}"#).await;
+        }
+    };
+
+    let header_text = String::from_utf8_lossy(&buf[..header_end]).to_string();
+    let mut lines = header_text.lines();
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("");
+
+    let mut content_length = 0usize;
+    let mut origin: Option<String> = None;
+    let mut token: Option<String> = None;
+
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim();
+            match key.as_str() {
+                "content-length" => content_length = val.parse().unwrap_or(0),
+                "origin" => origin = Some(val.to_string()),
+                "x-fluxdm-token" => token = Some(val.to_string()),
+                _ => {}
+            }
+        }
+    }
+
+    if !origin_allowed(origin.as_deref()) {
+        return send_json(&mut stream, "403 Forbidden", None, r#"{"error":"origin not allowed"}"#).await;
+    }
+
+    if method == "OPTIONS" {
+        return send_json(&mut stream, "204 No Content", origin.as_deref(), "").await;
+    }
+
+    // Read remaining body bytes if needed.
+    if content_length > 1024 * 1024 {
+        return send_json(&mut stream, "413 Payload Too Large", origin.as_deref(), r#"{"error":"body too large"}"#).await;
+    }
+    while buf.len() < header_end + content_length {
+        let n = stream.read(&mut tmp).await?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+    }
+    let body_bytes = if buf.len() >= header_end + content_length {
+        &buf[header_end..header_end + content_length]
+    } else {
+        &buf[header_end..]
+    };
+
+    if method == "GET" && path == "/api/ping" {
+        return send_json(
+            &mut stream,
+            "200 OK",
+            origin.as_deref(),
+            r#"{"ok":true,"app":"FluxDM","version":"0.2.0"}"#,
+        )
+        .await;
+    }
+
+    // All other endpoints require the local pairing token.
+    let expected = manager.get_settings().browser_bridge_token;
+    if token.as_deref() != Some(expected.as_str()) {
+        return send_json(
+            &mut stream,
+            "401 Unauthorized",
+            origin.as_deref(),
+            r#"{"error":"Invalid or missing FluxDM pairing token. Copy it from FluxDM Settings."}"#,
+        )
+        .await;
+    }
+
+    if method == "GET" && path == "/api/status" {
+        let count = manager.list_downloads().map(|l| l.len()).unwrap_or(0);
+        let payload = serde_json::json!({ "ok": true, "downloads": count }).to_string();
+        return send_json(&mut stream, "200 OK", origin.as_deref(), &payload).await;
+    }
+
+    if method == "POST" && (path == "/api/add" || path == "/api/add-hls") {
+        let mut req: AddDownloadRequest = match serde_json::from_slice(body_bytes) {
+            Ok(r) => r,
+            Err(e) => {
+                let payload = serde_json::json!({ "error": format!("invalid JSON: {}", e) }).to_string();
+                return send_json(&mut stream, "400 Bad Request", origin.as_deref(), &payload).await;
+            }
+        };
+        if path == "/api/add-hls" {
+            req.is_hls = Some(true);
+        }
+        match manager.add_download(req).await {
+            Ok(item) => {
+                let payload = serde_json::json!({
+                    "ok": true,
+                    "id": item.id,
+                    "fileName": item.file_name
+                })
+                .to_string();
+                return send_json(&mut stream, "200 OK", origin.as_deref(), &payload).await;
+            }
+            Err(e) => {
+                let payload = serde_json::json!({ "error": e }).to_string();
+                return send_json(&mut stream, "400 Bad Request", origin.as_deref(), &payload).await;
+            }
+        }
+    }
+
+    send_json(&mut stream, "404 Not Found", origin.as_deref(), r#"{"error":"not found"}"#).await
+}

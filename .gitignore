@@ -1,0 +1,10 @@
+node_modules/
+dist/
+app/
+src-tauri/target/
+*.fluxpart
+*.db
+*.db-wal
+*.db-shm
+.vscode/
+.DS_Store
