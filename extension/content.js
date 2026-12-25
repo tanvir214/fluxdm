@@ -7,6 +7,20 @@
   let hideTimer = null;
   let dismissedFor = new WeakSet();
   let dropdownOpen = false;
+  const probeCache = new Map(); // normalizedUrl -> { ts, opts }
+
+  function cleanVideoUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      if (u.hostname.includes("youtube.com") && u.pathname === "/watch") {
+        const v = u.searchParams.get("v");
+        if (v) return `https://www.youtube.com/watch?v=${v}`;
+      }
+      return rawUrl;
+    } catch {
+      return rawUrl;
+    }
+  }
 
   chrome.storage.local.get({ showVideoButton: true }, (res) => {
     enabled = Boolean(res.showVideoButton);
@@ -332,6 +346,7 @@
 
     // On YouTube & supported video sites, fetch real quality options + sizes directly (IDM-style)!
     if (isVideoSitePage(pageUrl)) {
+      const targetUrl = cleanVideoUrl(pageUrl);
       const cleanTitle = (document.title || "video")
         .replace(/\s*-\s*YouTube$/i, "")
         .replace(/[<>:"/\\|?*]+/g, "_")
@@ -339,42 +354,103 @@
         .slice(0, 100);
       const baseName = `${cleanTitle || "video"}.mp4`;
 
+      const fallbackPresets = (note) => {
+        menu.innerHTML = "";
+        if (note) {
+          const n = document.createElement("div");
+          n.className = "status";
+          n.style.color = "#f59e0b";
+          n.textContent = note;
+          menu.appendChild(n);
+        }
+        const list = [
+          { url: targetUrl, fileName: baseName, label: "Best Quality · MP4", badge: "HD", isYtdlp: true, ytdlpFormat: "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b" },
+          { url: targetUrl, fileName: baseName, label: "1080p HD · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b" },
+          { url: targetUrl, fileName: baseName, label: "720p HD · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b" },
+          { url: targetUrl, fileName: baseName, label: "480p · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=480][ext=mp4]+ba[ext=m4a]/b[height<=480]/b" },
+          { url: targetUrl, fileName: baseName.replace(/\.mp4$/i, ".mp3"), label: "Audio Only · MP3", badge: "MP3", isYtdlp: true, ytdlpFormat: "audio:mp3" },
+        ];
+        for (const c of list) {
+          const btn = document.createElement("button");
+          btn.className = "menu-item";
+          const nameSpan = document.createElement("span");
+          nameSpan.className = "menu-name";
+          nameSpan.textContent = c.label;
+          btn.appendChild(nameSpan);
+          const tag = document.createElement("span");
+          tag.className = "badge";
+          tag.textContent = c.badge;
+          btn.appendChild(tag);
+          btn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            sendSelected(c);
+          });
+          menu.appendChild(btn);
+        }
+      };
+
+      // Serve immediately from in-memory cache if available (< 5 min old).
+      const cached = probeCache.get(targetUrl);
+      if (cached && Date.now() - cached.ts < 300_000) {
+        renderMenuItems(cached.opts);
+        dropdownOpen = true;
+        menu.classList.add("open");
+        return;
+      }
+
       menu.innerHTML = `<div class="status">Loading quality options...</div>`;
       dropdownOpen = true;
       menu.classList.add("open");
 
-      chrome.runtime.sendMessage(
-        { type: "PROBE_VIDEO", url: pageUrl, referer: pageUrl },
-        (probeRes) => {
-          if (
-            probeRes &&
-            probeRes.ok &&
-            probeRes.data &&
-            Array.isArray(probeRes.data.hlsVariants) &&
-            probeRes.data.hlsVariants.length > 0
-          ) {
-            const fileTitle = probeRes.data.fileName || baseName;
-            const opts = probeRes.data.hlsVariants.map((v) => ({
-              url: pageUrl,
-              fileName: v.url === "audio:mp3" ? fileTitle.replace(/\.mp4$/i, ".mp3") : fileTitle,
-              label: v.label,
-              badge: v.url === "audio:mp3" ? "MP3" : "MP4",
-              isHls: false,
-              isYtdlp: true,
-              ytdlpFormat: v.url,
-            }));
-            renderMenuItems(opts);
-          } else {
-            // Fallback quick presets if probe is slow or offline.
-            renderMenuItems([
-              { url: pageUrl, fileName: baseName, label: "Best Quality · MP4", badge: "HD", isYtdlp: true, ytdlpFormat: "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b" },
-              { url: pageUrl, fileName: baseName, label: "1080p HD · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b" },
-              { url: pageUrl, fileName: baseName, label: "720p HD · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b" },
-              { url: pageUrl, fileName: baseName.replace(/\.mp4$/i, ".mp3"), label: "Audio Only · MP3", badge: "MP3", isYtdlp: true, ytdlpFormat: "audio:mp3" },
-            ]);
-          }
-        },
-      );
+      let settled = false;
+      const safetyTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        fallbackPresets("Quick presets (FluxDM probe slow/offline):");
+      }, 10000);
+
+      try {
+        chrome.runtime.sendMessage(
+          { type: "PROBE_VIDEO", url: targetUrl, referer: pageUrl },
+          (probeRes) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(safetyTimer);
+
+            if (chrome.runtime.lastError) {
+              fallbackPresets("Refresh this tab or reopen FluxDM:");
+              return;
+            }
+            if (
+              probeRes &&
+              probeRes.ok &&
+              probeRes.data &&
+              Array.isArray(probeRes.data.hlsVariants) &&
+              probeRes.data.hlsVariants.length > 0
+            ) {
+              const fileTitle = probeRes.data.fileName || baseName;
+              const opts = probeRes.data.hlsVariants.map((v) => ({
+                url: targetUrl,
+                fileName: v.url === "audio:mp3" ? fileTitle.replace(/\.mp4$/i, ".mp3") : fileTitle,
+                label: v.label,
+                badge: v.url === "audio:mp3" ? "MP3" : "MP4",
+                isHls: false,
+                isYtdlp: true,
+                ytdlpFormat: v.url,
+              }));
+              probeCache.set(targetUrl, { ts: Date.now(), opts });
+              renderMenuItems(opts);
+            } else {
+              const msg = probeRes?.error ? `${probeRes.error}` : "Quick presets:";
+              fallbackPresets(msg);
+            }
+          },
+        );
+      } catch {
+        settled = true;
+        clearTimeout(safetyTimer);
+        menu.innerHTML = `<div class="status" style="color:#f59e0b">Extension updated — please refresh this tab.</div>`;
+      }
       return;
     }
 

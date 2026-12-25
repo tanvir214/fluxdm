@@ -286,11 +286,14 @@ chrome.downloads.onDeterminingFilename.addListener((downloadItem, suggest) => {
   })();
 });
 
-async function probeInFluxDM(url, referer, cookies, allowRetryPair = true) {
+async function probeInFluxDM(url, referer, allowRetryPair = true) {
   const config = await getConfig();
   let token = config.token;
   if (!token) token = await autoPair(true);
-  if (!token) return { ok: false, error: "FluxDM is offline" };
+  if (!token) return { ok: false, error: "FluxDM is offline. Please open FluxDM." };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 14000);
   try {
     const res = await fetch(`${getBaseUrl(config)}/api/probe`, {
       method: "POST",
@@ -302,18 +305,23 @@ async function probeInFluxDM(url, referer, cookies, allowRetryPair = true) {
         url,
         referer: referer || undefined,
         userAgent: navigator.userAgent,
-        cookies: cookies || undefined,
       }),
+      signal: controller.signal,
     });
+    clearTimeout(timer);
     if (res.status === 401 && allowRetryPair) {
       const fresh = await autoPair(true);
-      if (fresh) return probeInFluxDM(url, referer, cookies, false);
+      if (fresh) return probeInFluxDM(url, referer, false);
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };
     return { ok: true, data };
-  } catch {
-    return { ok: false, error: "FluxDM is offline" };
+  } catch (err) {
+    clearTimeout(timer);
+    if (err && err.name === "AbortError") {
+      return { ok: false, error: "Probe timed out." };
+    }
+    return { ok: false, error: "FluxDM is offline. Please open FluxDM." };
   }
 }
 
@@ -557,77 +565,80 @@ chrome.webRequest.onResponseStarted.addListener(
 // Messages from popup and floating video content script.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
-    const targetTabId = typeof msg.tabId === "number" ? msg.tabId : sender?.tab?.id;
+    try {
+      const targetTabId = typeof msg.tabId === "number" ? msg.tabId : sender?.tab?.id;
 
-    if (msg.type === "GET_MEDIA") {
-      const map = targetTabId >= 0 ? tabMedia.get(targetTabId) : null;
-      const list = map ? Array.from(map.values()).reverse() : [];
-      sendResponse({ ok: true, items: list });
-      return;
-    }
-
-    if (msg.type === "SEND_ITEM") {
-      const url = msg.url;
-      if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
-        sendResponse({ ok: false, error: "Invalid URL" });
+      if (msg.type === "GET_MEDIA") {
+        const map = targetTabId >= 0 ? tabMedia.get(targetTabId) : null;
+        const list = map ? Array.from(map.values()).reverse() : [];
+        sendResponse({ ok: true, items: list });
         return;
       }
-      const isYtdlp = Boolean(msg.isYtdlp);
-      const isHls = !isYtdlp && (Boolean(msg.isHls) || isHlsUrl(url));
-      const cookies = await getCookieHeader(url);
-      let fileName = trimFilename(msg.fileName || guessNameFromUrl(url, isHls));
-      const title = msg.tabTitle || sender?.tab?.title || "";
-      if (title && (isHls || isYtdlp)) {
-        fileName = trimFilename(title.replace(/\s*-\s*YouTube$/i, "") + ".mp4");
-      }
-      const config = await getConfig();
-      const res = await sendToFluxDM({
-        url,
-        fileName,
-        referer: msg.referer || msg.tabUrl || sender?.tab?.url || undefined,
-        userAgent: navigator.userAgent,
-        cookies: cookies || undefined,
-        isHls,
-        isYtdlp,
-        ytdlpFormat: msg.ytdlpFormat || undefined,
-        startImmediately: true,
-        confirm: Boolean(config.askBeforeDownload),
-      });
-      sendResponse(res);
-      return;
-    }
 
-    if (msg.type === "PROBE_VIDEO") {
-      const cookies = await getCookieHeader(msg.url);
-      const res = await probeInFluxDM(msg.url, msg.referer || sender?.tab?.url, cookies);
-      sendResponse(res);
-      return;
-    }
-
-    if (msg.type === "PING_AND_PAIR") {
-      const config = await getConfig();
-      try {
-        const r = await fetch(`${getBaseUrl(config)}/api/ping`);
-        const d = await r.json();
-        if (d && d.ok) {
-          const token = await autoPair(false);
-          sendResponse({ ok: true, version: d.version, paired: Boolean(token) });
+      if (msg.type === "SEND_ITEM") {
+        const url = msg.url;
+        if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+          sendResponse({ ok: false, error: "Invalid URL" });
           return;
         }
-      } catch {
-        // offline
+        const isYtdlp = Boolean(msg.isYtdlp);
+        const isHls = !isYtdlp && (Boolean(msg.isHls) || isHlsUrl(url));
+        const cookies = isYtdlp ? "" : await getCookieHeader(url);
+        let fileName = trimFilename(msg.fileName || guessNameFromUrl(url, isHls));
+        const title = msg.tabTitle || sender?.tab?.title || "";
+        if (title && (isHls || isYtdlp)) {
+          fileName = trimFilename(title.replace(/\s*-\s*YouTube$/i, "") + ".mp4");
+        }
+        const config = await getConfig();
+        const res = await sendToFluxDM({
+          url,
+          fileName,
+          referer: msg.referer || msg.tabUrl || sender?.tab?.url || undefined,
+          userAgent: navigator.userAgent,
+          cookies: cookies || undefined,
+          isHls,
+          isYtdlp,
+          ytdlpFormat: msg.ytdlpFormat || undefined,
+          startImmediately: true,
+          confirm: Boolean(config.askBeforeDownload),
+        });
+        sendResponse(res);
+        return;
       }
-      sendResponse({ ok: false, paired: false });
-      return;
-    }
 
-    if (msg.type === "REPAIR") {
-      const token = await autoPair(true);
-      sendResponse({ ok: Boolean(token), token });
-      return;
-    }
+      if (msg.type === "PROBE_VIDEO") {
+        const res = await probeInFluxDM(msg.url, msg.referer || sender?.tab?.url);
+        sendResponse(res);
+        return;
+      }
 
-    sendResponse({ ok: false, error: "Unknown message" });
+      if (msg.type === "PING_AND_PAIR") {
+        const config = await getConfig();
+        try {
+          const r = await fetch(`${getBaseUrl(config)}/api/ping`);
+          const d = await r.json();
+          if (d && d.ok) {
+            const token = await autoPair(false);
+            sendResponse({ ok: true, version: d.version, paired: Boolean(token) });
+            return;
+          }
+        } catch {
+          // offline
+        }
+        sendResponse({ ok: false, paired: false });
+        return;
+      }
+
+      if (msg.type === "REPAIR") {
+        const token = await autoPair(true);
+        sendResponse({ ok: Boolean(token), token });
+        return;
+      }
+
+      sendResponse({ ok: false, error: "Unknown message" });
+    } catch (err) {
+      sendResponse({ ok: false, error: String(err?.message || err) });
+    }
   })();
   return true;
 });
