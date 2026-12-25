@@ -312,15 +312,22 @@ pub fn sanitize_filename(raw: &str) -> String {
         cleaned = format!("_{}", cleaned);
     }
 
-    // Keep reasonable length while preserving extension
-    if cleaned.len() > 200 {
+    // Keep readable length while preserving file extension
+    if cleaned.chars().count() > 120 {
         let ext = Path::new(&cleaned)
             .extension()
             .and_then(|e| e.to_str())
+            .filter(|e| e.len() <= 12)
             .map(|e| format!(".{}", e))
             .unwrap_or_default();
-        let max_stem = 200usize.saturating_sub(ext.len());
-        let stem: String = cleaned.chars().take(max_stem).collect();
+        let max_stem = 120usize.saturating_sub(ext.chars().count());
+        let stem: String = cleaned
+            .chars()
+            .take(max_stem)
+            .collect::<String>()
+            .trim_end_matches('.')
+            .trim_end()
+            .to_string();
         cleaned = format!("{}{}", stem, ext);
     }
 

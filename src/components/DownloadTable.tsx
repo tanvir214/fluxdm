@@ -96,15 +96,15 @@ export function DownloadTable({
   }
 
   return (
-    <div className="flex-1 overflow-auto">
-      <table className="w-full text-left border-collapse min-w-[760px]">
+    <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0">
+      <table className="w-full table-fixed text-left border-collapse">
         <thead className="sticky top-0 z-10 bg-[#10151f] border-b border-[#1f293b] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
           <tr>
-            <th className="py-2.5 pl-4 pr-3 w-[34%]">File Name</th>
-            <th className="py-2.5 px-3 w-[18%]">Progress</th>
-            <th className="py-2.5 px-3 w-[12%]">Size</th>
-            <th className="py-2.5 px-3 w-[10%]">Speed</th>
-            <th className="py-2.5 px-3 w-[8%]">ETA</th>
+            <th className="py-2.5 pl-4 pr-3 w-[36%]">File Name</th>
+            <th className="py-2.5 px-3 w-[17%]">Progress</th>
+            <th className="py-2.5 px-3 w-[13%]">Size</th>
+            <th className="py-2.5 px-3 w-[9%]">Speed</th>
+            <th className="py-2.5 px-3 w-[7%]">ETA</th>
             <th className="py-2.5 px-3 w-[9%]">Status</th>
             <th className="py-2.5 pl-2 pr-4 text-right w-[9%]">Actions</th>
           </tr>
@@ -126,23 +126,31 @@ export function DownloadTable({
                   selected ? "bg-sky-500/10" : "hover:bg-[#141b28]"
                 }`}
               >
-                <td className="py-2.5 pl-4 pr-3">
+                <td className="py-2.5 pl-4 pr-3 overflow-hidden">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-8 h-8 shrink-0 rounded-lg bg-[#161e2d] border border-[#232d40] flex items-center justify-center">
                       {categoryIcon(d.category)}
                     </div>
-                    <div className="min-w-0">
-                      <p className="font-medium text-slate-100 truncate">{d.fileName}</p>
-                      <p className="text-[11px] text-slate-500 truncate flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1 overflow-hidden">
+                      <p
+                        className="font-medium text-slate-100 truncate"
+                        title={d.fileName}
+                      >
+                        {d.fileName}
+                      </p>
+                      <p
+                        className="text-[11px] text-slate-500 flex items-center gap-1.5 min-w-0 overflow-hidden"
+                        title={d.url}
+                      >
                         {d.isHls && (
-                          <span className="px-1 py-0 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[9px] font-bold">
+                          <span className="shrink-0 px-1 py-0 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[9px] font-bold">
                             HLS
                           </span>
                         )}
-                        <span>{extractHost(d.url)}</span>
+                        <span className="truncate min-w-0">{extractHost(d.url)}</span>
                         {d.acceptRanges && d.status !== "completed" && !d.isHls && (
-                          <span className="text-sky-500/80 tabular-nums">
-                            · {isActive ? d.activeConnections : d.segments.length || 1}/{d.maxConnections} conns
+                          <span className="shrink-0 text-sky-500/80 tabular-nums">
+                            · {isActive ? d.activeConnections : d.segments.length || 1}/{d.maxConnections}
                           </span>
                         )}
                       </p>

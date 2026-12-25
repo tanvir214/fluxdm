@@ -9,14 +9,14 @@
     <header class="header">
       <div class="brand">
         <span class="dot" id="statusDot"></span>
-        <span>FluxDM <span class="ver">v0.2.1</span></span>
+        <span>FluxDM <span class="ver">v0.3.0</span></span>
       </div>
-      <span class="status-label" id="statusLabel">Checking...</span>
+      <span class="status-label" id="statusLabel">Connecting...</span>
     </header>
 
     <section class="card">
       <label class="toggle-row">
-        <span>Intercept browser downloads</span>
+        <span>Auto-grab browser downloads</span>
         <input type="checkbox" id="interceptToggle" />
       </label>
 
@@ -25,12 +25,9 @@
         <input type="checkbox" id="videoBtnToggle" />
       </label>
 
-      <div class="field">
-        <label for="tokenInput">Pairing Token</label>
-        <div class="row">
-          <input type="password" id="tokenInput" placeholder="Paste token from FluxDM Settings" />
-          <button id="saveTokenBtn" class="btn-secondary">Save</button>
-        </div>
+      <div class="pair-row" id="pairStatus">
+        <span id="pairText">Auto-pairing with FluxDM...</span>
+        <button id="repairBtn" class="btn-secondary">Re-pair</button>
       </div>
 
       <details class="filters" id="filtersBox">

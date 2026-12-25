@@ -45,18 +45,20 @@ export function DetailDrawer({
 
   return (
     <div className="h-56 shrink-0 bg-[#0e131d] border-t border-[#1f293b] flex flex-col">
-      <div className="flex items-center justify-between px-4 py-2 border-b border-[#1a2232] bg-[#101622]">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="text-xs font-semibold uppercase tracking-wider text-sky-400">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-[#1a2232] bg-[#101622] gap-3">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
+          <span className="shrink-0 text-xs font-semibold uppercase tracking-wider text-sky-400">
             Inspector
           </span>
-          <span className="text-xs text-slate-300 truncate font-medium">{item.fileName}</span>
-          <span className="text-[11px] px-1.5 py-0.5 rounded bg-[#182132] text-slate-400 border border-[#233047]">
-            {item.acceptRanges ? "Multi-segment Resumable" : "Single-stream"}
+          <span className="text-xs text-slate-300 truncate font-medium min-w-0" title={item.fileName}>
+            {item.fileName}
+          </span>
+          <span className="shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-[#182132] text-slate-400 border border-[#233047]">
+            {item.isHls ? "HLS Stream" : item.acceptRanges ? "Multi-segment Resumable" : "Single-stream"}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           {item.status === "completed" && (
             <button
               onClick={() => onOpenFile(item.fullPath)}
@@ -169,12 +171,14 @@ export function DetailDrawer({
           </div>
         </div>
 
-        <div className="col-span-5 text-xs space-y-2 min-w-0">
-          <div className="flex items-start gap-2">
+        <div className="col-span-5 text-xs space-y-2 min-w-0 overflow-hidden">
+          <div className="flex items-start gap-2 min-w-0">
             <span className="text-slate-500 w-16 shrink-0 flex items-center gap-1">
               <Link2 className="w-3 h-3" /> URL
             </span>
-            <span className="text-slate-300 break-all line-clamp-2 flex-1">{item.url}</span>
+            <span className="text-slate-300 truncate flex-1 min-w-0" title={item.url}>
+              {item.url}
+            </span>
             <button
               onClick={handleCopy}
               className="p-1 rounded hover:bg-[#1e293d] text-slate-400 hover:text-sky-300 cursor-pointer shrink-0"
@@ -183,9 +187,11 @@ export function DetailDrawer({
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
             </button>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 min-w-0">
             <span className="text-slate-500 w-16 shrink-0">Save To</span>
-            <span className="text-slate-300 break-all line-clamp-2">{item.fullPath}</span>
+            <span className="text-slate-300 truncate flex-1 min-w-0" title={item.fullPath}>
+              {item.fullPath}
+            </span>
           </div>
           <div className="flex gap-2">
             <span className="text-slate-500 w-16 shrink-0">Category</span>

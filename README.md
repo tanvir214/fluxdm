@@ -13,11 +13,11 @@ A lightweight, high-performance multi-segment download manager built with **Rust
 - **Live Inspector & Segment Map** — Visual per-segment byte-range progress bar, active speeds, headers, and quick file/folder actions.
 
 ## Browser Extension Setup (Chrome / Edge / Brave)
-1. Open **FluxDM → Settings** and copy the **Pairing Token** under *Browser Extension Bridge*.
+1. Run **FluxDM**.
 2. In your browser, go to `chrome://extensions` (or `edge://extensions`).
 3. Enable **Developer mode** and click **Load unpacked**.
 4. Select the `extension/` folder inside this project.
-5. Click the FluxDM extension icon, paste the **Pairing Token**, and click **Save**.
+5. Done! The extension **auto-pairs** with FluxDM automatically and auto-grabs matching downloads immediately (cancelling the duplicate browser download).
 
 ## Development
 

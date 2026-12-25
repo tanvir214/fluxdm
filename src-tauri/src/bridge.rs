@@ -48,14 +48,24 @@ pub fn spawn_bridge(manager: Arc<DownloadManager>, port: u16) -> watch::Sender<b
     stop_tx
 }
 
-fn origin_allowed(origin: Option<&str>) -> bool {
+fn is_extension_origin(origin: Option<&str>) -> bool {
     match origin {
-        None => true, // Non-browser local client (still requires token for mutations).
         Some(o) => {
             let low = o.to_ascii_lowercase();
             low.starts_with("chrome-extension://")
                 || low.starts_with("moz-extension://")
                 || low.starts_with("extension://")
+        }
+        None => false,
+    }
+}
+
+fn origin_allowed(origin: Option<&str>) -> bool {
+    match origin {
+        None => true, // Non-browser local client (still requires token for mutations).
+        Some(o) => {
+            let low = o.to_ascii_lowercase();
+            is_extension_origin(Some(&low))
                 || low.starts_with("http://localhost")
                 || low.starts_with("http://127.0.0.1")
         }
@@ -151,9 +161,32 @@ async fn handle_connection(mut stream: TcpStream, manager: Arc<DownloadManager>)
             &mut stream,
             "200 OK",
             origin.as_deref(),
-            r#"{"ok":true,"app":"FluxDM","version":"0.2.0"}"#,
+            r#"{"ok":true,"app":"FluxDM","version":"0.3.0"}"#,
         )
         .await;
+    }
+
+    // Auto-pairing endpoint: ONLY trusted browser extension origins may retrieve the token.
+    // Regular websites (https://...) and localhost web pages are strictly rejected.
+    if method == "POST" && path == "/api/pair" {
+        if !is_extension_origin(origin.as_deref()) {
+            return send_json(
+                &mut stream,
+                "403 Forbidden",
+                origin.as_deref(),
+                r#"{"error":"Auto-pair is only allowed from a browser extension origin."}"#,
+            )
+            .await;
+        }
+        let s = manager.get_settings();
+        let payload = serde_json::json!({
+            "ok": true,
+            "token": s.browser_bridge_token,
+            "port": s.browser_bridge_port,
+            "version": "0.3.0"
+        })
+        .to_string();
+        return send_json(&mut stream, "200 OK", origin.as_deref(), &payload).await;
     }
 
     // All other endpoints require the local pairing token.
@@ -185,7 +218,9 @@ async fn handle_connection(mut stream: TcpStream, manager: Arc<DownloadManager>)
         if path == "/api/add-hls" {
             req.is_hls = Some(true);
         }
-        match manager.add_download(req).await {
+        // Fast enqueue returns in milliseconds so the browser cancels its duplicate download immediately;
+        // network probing happens asynchronously inside the download worker.
+        match manager.add_download_fast(req).await {
             Ok(item) => {
                 let payload = serde_json::json!({
                     "ok": true,

@@ -4,7 +4,7 @@ const DEFAULT_EXTENSIONS =
 const DEFAULT_CONFIG = {
   port: 47291,
   token: "",
-  interceptDownloads: false,
+  interceptDownloads: true,
   showVideoButton: true,
   filterByExtension: true,
   allowedExtensions: DEFAULT_EXTENSIONS,
@@ -13,6 +13,7 @@ const DEFAULT_CONFIG = {
 };
 
 const tabMedia = new Map(); // tabId -> Map<url, MediaEntry>
+const handledDownloads = new Set(); // downloadItem.id already processed
 
 async function getConfig() {
   const stored = await chrome.storage.local.get(DEFAULT_CONFIG);
@@ -21,6 +22,29 @@ async function getConfig() {
 
 function getBaseUrl(config) {
   return `http://127.0.0.1:${config.port || 47291}`;
+}
+
+async function autoPair(force = false) {
+  const config = await getConfig();
+  if (config.token && !force) {
+    return config.token;
+  }
+  try {
+    const res = await fetch(`${getBaseUrl(config)}/api/pair`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    if (!res.ok) return "";
+    const data = await res.json();
+    if (data && data.ok && data.token) {
+      await chrome.storage.local.set({ token: data.token });
+      return data.token;
+    }
+  } catch {
+    // FluxDM not running yet
+  }
+  return "";
 }
 
 async function getCookieHeader(url) {
@@ -88,7 +112,11 @@ function shouldIntercept(downloadItem, config) {
       const extFromFile = getExtension(downloadItem.filename || "");
       const extFromUrl = getExtension(url);
       const ext = extFromFile || extFromUrl;
-      if (!ext || !allowed.has(ext)) {
+      // Only reject when we actually know the extension and it's not allowed.
+      if (ext && !allowed.has(ext)) {
+        return false;
+      }
+      if (!ext) {
         return false;
       }
     }
@@ -103,15 +131,26 @@ function isHlsUrl(rawUrl) {
   return clean.endsWith(".m3u8") || clean.endsWith(".m3u");
 }
 
+function trimFilename(raw, maxLen = 100) {
+  const name = String(raw || "download.bin").replace(/[<>:"/\\|?*]+/g, "_").trim();
+  if (name.length <= maxLen) return name;
+  const dot = name.lastIndexOf(".");
+  if (dot > 0 && name.length - dot <= 12) {
+    const ext = name.slice(dot);
+    return name.slice(0, Math.max(1, maxLen - ext.length)).trim() + ext;
+  }
+  return name.slice(0, maxLen).trim();
+}
+
 function guessNameFromUrl(rawUrl, isHls) {
   try {
     const u = new URL(rawUrl);
     const segs = u.pathname.split("/").filter(Boolean);
     const last = decodeURIComponent(segs[segs.length - 1] || (isHls ? "stream.mp4" : "download.bin"));
     if (isHls) {
-      return last.replace(/\.m3u8?$/i, "") + ".mp4";
+      return trimFilename(last.replace(/\.m3u8?$/i, "") + ".mp4");
     }
-    return last;
+    return trimFilename(last);
   } catch {
     return isHls ? "stream.mp4" : "download.bin";
   }
@@ -124,7 +163,6 @@ function updateBadge(tabId) {
   chrome.action.setBadgeBackgroundColor({ tabId, color: "#0ea5e9" }).catch(() => {});
 }
 
-// Create right-click context menus cleanly on install / startup.
 function registerContextMenus() {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
@@ -140,9 +178,103 @@ function registerContextMenus() {
   });
 }
 
-chrome.runtime.onInstalled.addListener(registerContextMenus);
-chrome.runtime.onStartup.addListener(registerContextMenus);
+chrome.runtime.onInstalled.addListener(() => {
+  registerContextMenus();
+  void autoPair(false);
+});
+chrome.runtime.onStartup.addListener(() => {
+  registerContextMenus();
+  void autoPair(false);
+});
 
+async function sendToFluxDM(payload, allowRetryPair = true) {
+  const config = await getConfig();
+  let token = config.token;
+  if (!token) {
+    token = await autoPair(true);
+  }
+  if (!token) {
+    return { ok: false, error: "FluxDM is not running (could not auto-pair on 127.0.0.1)." };
+  }
+
+  const endpoint = payload.isHls ? "/api/add-hls" : "/api/add";
+  try {
+    const res = await fetch(`${getBaseUrl(config)}${endpoint}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-FluxDM-Token": token,
+      },
+      body: JSON.stringify(payload),
+    });
+    // If token was regenerated in FluxDM Settings, automatically re-pair once and retry!
+    if (res.status === 401 && allowRetryPair) {
+      const fresh = await autoPair(true);
+      if (fresh) {
+        return sendToFluxDM(payload, false);
+      }
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: data.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: "FluxDM is not running (could not reach 127.0.0.1)." };
+  }
+}
+
+// Intercept using onDeterminingFilename so Content-Disposition filename is known,
+// pause IMMEDIATELY so the browser doesn't download alongside FluxDM, then cancel+erase on success
+// (or resume seamlessly if FluxDM is offline!).
+chrome.downloads.onDeterminingFilename.addListener((downloadItem, suggest) => {
+  // Always let Chrome proceed with its suggested filename decision without blocking UI.
+  suggest();
+
+  if (handledDownloads.has(downloadItem.id)) return;
+  const url = downloadItem.finalUrl || downloadItem.url;
+  if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) return;
+
+  // Pause synchronously if possible right away to prevent duplicate browser progress.
+  (async () => {
+    const config = await getConfig();
+    if (!config.interceptDownloads) return;
+    if (!shouldIntercept(downloadItem, config)) return;
+    if (handledDownloads.has(downloadItem.id)) return;
+    handledDownloads.add(downloadItem.id);
+
+    // Pause browser download immediately while handing off to FluxDM.
+    await chrome.downloads.pause(downloadItem.id).catch(() => {});
+
+    const cookies = await getCookieHeader(url);
+    const rawName = downloadItem.filename
+      ? downloadItem.filename.split(/[\\/]/).pop()
+      : undefined;
+    const fileName = rawName ? trimFilename(rawName) : undefined;
+
+    const result = await sendToFluxDM({
+      url,
+      fileName,
+      referer: downloadItem.referrer || undefined,
+      userAgent: navigator.userAgent,
+      cookies: cookies || undefined,
+      isHls: isHlsUrl(url),
+      startImmediately: true,
+    });
+
+    if (result.ok) {
+      await chrome.downloads.cancel(downloadItem.id).catch(() => {});
+      await chrome.downloads.erase({ id: downloadItem.id }).catch(() => {});
+    } else {
+      // FluxDM offline or rejected — resume browser download so nothing is lost.
+      await chrome.downloads.resume(downloadItem.id).catch(() => {});
+    }
+
+    setTimeout(() => handledDownloads.delete(downloadItem.id), 30_000);
+  })();
+});
+
+// Right-click context menus.
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === "fluxdm-download-target") {
     const targetUrl = info.linkUrl || info.srcUrl;
@@ -153,8 +285,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     const cookies = await getCookieHeader(targetUrl);
     let fileName = guessNameFromUrl(targetUrl, isHls);
     if (isHls && tab?.title) {
-      const clean = tab.title.replace(/[<>:"/\\|?*]+/g, "_").trim().slice(0, 100);
-      if (clean) fileName = `${clean}.mp4`;
+      fileName = trimFilename(tab.title + ".mp4");
     }
     await sendToFluxDM({
       url: targetUrl,
@@ -172,13 +303,11 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     const map = tabMedia.get(tab.id);
     if (!map || map.size === 0) return;
     const list = Array.from(map.values()).reverse();
-    // Prefer HLS playlists first, else newest detected media.
     const best = list.find((m) => m.isHls) || list[0];
     const cookies = await getCookieHeader(best.url);
-    let fileName = best.fileName;
+    let fileName = trimFilename(best.fileName);
     if (best.isHls && tab.title) {
-      const clean = tab.title.replace(/[<>:"/\\|?*]+/g, "_").trim().slice(0, 100);
-      if (clean) fileName = `${clean}.mp4`;
+      fileName = trimFilename(tab.title + ".mp4");
     }
     await sendToFluxDM({
       url: best.url,
@@ -260,62 +389,6 @@ chrome.webRequest.onResponseStarted.addListener(
   ["responseHeaders"],
 );
 
-async function sendToFluxDM(payload) {
-  const config = await getConfig();
-  if (!config.token) {
-    return {
-      ok: false,
-      error: "Missing pairing token. Copy it from FluxDM Settings and paste it in the extension popup.",
-    };
-  }
-  const endpoint = payload.isHls ? "/api/add-hls" : "/api/add";
-  try {
-    const res = await fetch(`${getBaseUrl(config)}${endpoint}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-FluxDM-Token": config.token,
-      },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      return { ok: false, error: data.error || `HTTP ${res.status}` };
-    }
-    return { ok: true, data };
-  } catch {
-    return { ok: false, error: "FluxDM is not running (could not reach 127.0.0.1)." };
-  }
-}
-
-// Optional automatic download interception with extension, domain, and size filters.
-chrome.downloads.onCreated.addListener(async (downloadItem) => {
-  const config = await getConfig();
-  if (!config.interceptDownloads || !config.token) return;
-  if (!shouldIntercept(downloadItem, config)) return;
-
-  const url = downloadItem.finalUrl || downloadItem.url;
-  const cookies = await getCookieHeader(url);
-  const fileName = downloadItem.filename
-    ? downloadItem.filename.split(/[\\/]/).pop()
-    : undefined;
-
-  const result = await sendToFluxDM({
-    url,
-    fileName,
-    referer: downloadItem.referrer || undefined,
-    userAgent: navigator.userAgent,
-    cookies: cookies || undefined,
-    isHls: isHlsUrl(url),
-    startImmediately: true,
-  });
-
-  if (result.ok) {
-    chrome.downloads.cancel(downloadItem.id).catch(() => {});
-    chrome.downloads.erase({ id: downloadItem.id }).catch(() => {});
-  }
-});
-
 // Messages from popup and floating video content script.
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
@@ -336,11 +409,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       const isHls = Boolean(msg.isHls) || isHlsUrl(url);
       const cookies = await getCookieHeader(url);
-      let fileName = msg.fileName || guessNameFromUrl(url, isHls);
+      let fileName = trimFilename(msg.fileName || guessNameFromUrl(url, isHls));
       const title = msg.tabTitle || sender?.tab?.title || "";
       if (title && isHls) {
-        const cleanTitle = title.replace(/[<>:"/\\|?*]+/g, "_").trim().slice(0, 100);
-        if (cleanTitle) fileName = `${cleanTitle}.mp4`;
+        fileName = trimFilename(title + ".mp4");
       }
       const res = await sendToFluxDM({
         url,
@@ -355,15 +427,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
-    if (msg.type === "PING") {
+    if (msg.type === "PING_AND_PAIR") {
       const config = await getConfig();
       try {
         const r = await fetch(`${getBaseUrl(config)}/api/ping`);
         const d = await r.json();
-        sendResponse({ ok: Boolean(d.ok), version: d.version });
+        if (d && d.ok) {
+          const token = await autoPair(false);
+          sendResponse({ ok: true, version: d.version, paired: Boolean(token) });
+          return;
+        }
       } catch {
-        sendResponse({ ok: false });
+        // offline
       }
+      sendResponse({ ok: false, paired: false });
+      return;
+    }
+
+    if (msg.type === "REPAIR") {
+      const token = await autoPair(true);
+      sendResponse({ ok: Boolean(token), token });
       return;
     }
 

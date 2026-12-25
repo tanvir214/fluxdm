@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FluxDM Integration",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Auto-grab downloads with file-type filters, right-click menu, and floating video download button for FluxDM.",
   "permissions": [
     "downloads",

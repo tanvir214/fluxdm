@@ -90,6 +90,19 @@ body {
   margin-bottom: 4px;
 }
 
+.pair-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #0b0f17;
+  border: 1px solid #202c40;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
 .row {
   display: flex;
   gap: 6px;

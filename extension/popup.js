@@ -18,10 +18,10 @@ function showFeedback(text, isError = false) {
 async function init() {
   const dot = document.getElementById("statusDot");
   const statusLabel = document.getElementById("statusLabel");
+  const pairText = document.getElementById("pairText");
+  const repairBtn = document.getElementById("repairBtn");
   const interceptToggle = document.getElementById("interceptToggle");
   const videoBtnToggle = document.getElementById("videoBtnToggle");
-  const tokenInput = document.getElementById("tokenInput");
-  const saveTokenBtn = document.getElementById("saveTokenBtn");
   const extFilterToggle = document.getElementById("extFilterToggle");
   const extInput = document.getElementById("extInput");
   const excludeInput = document.getElementById("excludeInput");
@@ -30,8 +30,7 @@ async function init() {
   const mediaList = document.getElementById("mediaList");
 
   const stored = await chrome.storage.local.get({
-    token: "",
-    interceptDownloads: false,
+    interceptDownloads: true,
     showVideoButton: true,
     filterByExtension: true,
     allowedExtensions: DEFAULT_EXTENSIONS,
@@ -39,7 +38,6 @@ async function init() {
     minSizeKb: 0,
   });
 
-  tokenInput.value = stored.token || "";
   interceptToggle.checked = Boolean(stored.interceptDownloads);
   videoBtnToggle.checked = Boolean(stored.showVideoButton);
   extFilterToggle.checked = Boolean(stored.filterByExtension);
@@ -49,7 +47,7 @@ async function init() {
 
   interceptToggle.addEventListener("change", async () => {
     await chrome.storage.local.set({ interceptDownloads: interceptToggle.checked });
-    showFeedback(interceptToggle.checked ? "Download interception enabled" : "Interception paused");
+    showFeedback(interceptToggle.checked ? "Auto-grab enabled" : "Auto-grab paused");
   });
 
   videoBtnToggle.addEventListener("change", async () => {
@@ -59,9 +57,17 @@ async function init() {
     );
   });
 
-  saveTokenBtn.addEventListener("click", async () => {
-    await chrome.storage.local.set({ token: tokenInput.value.trim() });
-    showFeedback("Pairing token saved");
+  repairBtn.addEventListener("click", () => {
+    pairText.textContent = "Pairing...";
+    chrome.runtime.sendMessage({ type: "REPAIR" }, (res) => {
+      if (res && res.ok) {
+        pairText.textContent = "Auto-paired ✓";
+        showFeedback("Re-paired with FluxDM");
+      } else {
+        pairText.textContent = "Open FluxDM to pair";
+        showFeedback("Could not reach FluxDM", true);
+      }
+    });
   });
 
   saveFiltersBtn.addEventListener("click", async () => {
@@ -74,14 +80,16 @@ async function init() {
     showFeedback("Filters saved");
   });
 
-  // Ping FluxDM localhost bridge.
-  chrome.runtime.sendMessage({ type: "PING" }, (res) => {
+  // Ping and auto-pair with FluxDM automatically.
+  chrome.runtime.sendMessage({ type: "PING_AND_PAIR" }, (res) => {
     if (res && res.ok) {
       dot.className = "dot online";
-      statusLabel.textContent = `Connected (v${res.version || "0.2"})`;
+      statusLabel.textContent = `Connected (v${res.version || "0.3"})`;
+      pairText.textContent = res.paired ? "Auto-paired ✓" : "Connected (pair failed)";
     } else {
       dot.className = "dot offline";
       statusLabel.textContent = "FluxDM Offline";
+      pairText.textContent = "Start FluxDM to auto-pair";
     }
   });
 

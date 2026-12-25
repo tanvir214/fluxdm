@@ -165,6 +165,110 @@ impl DownloadManager {
         probe_url(&self.client, url.trim(), referer, Some(ua), cookies).await
     }
 
+    pub async fn add_download_fast(
+        self: &Arc<Self>,
+        req: AddDownloadRequest,
+    ) -> Result<DownloadItem, String> {
+        let url = req.url.trim().to_string();
+        if url.is_empty() || (!url.starts_with("http://") && !url.starts_with("https://")) {
+            return Err("Please enter a valid http:// or https:// URL.".to_string());
+        }
+
+        let settings = self.get_settings();
+        let save_dir = req
+            .save_dir
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| settings.default_save_dir.clone());
+        std::fs::create_dir_all(&save_dir)
+            .map_err(|e| format!("Cannot create save directory '{}': {}", save_dir, e))?;
+
+        let ua = req
+            .user_agent
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| settings.default_user_agent.clone());
+
+        let is_hls = req.is_hls.unwrap_or(false) || looks_like_hls(&url, None);
+
+        let raw_name = req
+            .file_name
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| crate::engine::filename_from_url(&url));
+        let mut clean_name = sanitize_filename(&raw_name);
+        if is_hls && !clean_name.to_ascii_lowercase().ends_with(".mp4") {
+            let base = clean_name
+                .strip_suffix(".m3u8")
+                .or_else(|| clean_name.strip_suffix(".M3U8"))
+                .unwrap_or(&clean_name);
+            clean_name = sanitize_filename(&format!("{}.mp4", base));
+        }
+
+        let full_path_buf = unique_path(Path::new(&save_dir), &clean_name);
+        let final_file_name = full_path_buf
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&clean_name)
+            .to_string();
+        let full_path = full_path_buf.to_string_lossy().to_string();
+        let part_path = format!("{}.fluxpart", full_path);
+
+        let category = if is_hls {
+            "Video".to_string()
+        } else {
+            req.category
+                .filter(|s| !s.trim().is_empty() && s != "Auto")
+                .unwrap_or_else(|| detect_category(&final_file_name, None))
+        };
+
+        let start_immediately = req.start_immediately.unwrap_or(true);
+        let status = if start_immediately {
+            DownloadStatus::Queued
+        } else {
+            DownloadStatus::Paused
+        };
+
+        let item = DownloadItem {
+            id: uuid::Uuid::new_v4().to_string(),
+            url,
+            file_name: final_file_name,
+            save_dir,
+            full_path,
+            part_path,
+            total_size: None,
+            downloaded_bytes: 0,
+            speed: 0,
+            eta_seconds: None,
+            status,
+            category,
+            queue_name: req.queue_name.unwrap_or_else(|| "Main".to_string()),
+            accept_ranges: is_hls,
+            max_connections: req
+                .max_connections
+                .unwrap_or(settings.default_max_connections)
+                .clamp(1, 32),
+            active_connections: 0,
+            etag: None,
+            last_modified: None,
+            content_type: None,
+            referer: req.referer.filter(|s| !s.trim().is_empty()),
+            user_agent: Some(ua),
+            cookies: req.cookies.filter(|s| !s.trim().is_empty()),
+            is_hls,
+            error_message: None,
+            created_at: chrono::Utc::now().to_rfc3339(),
+            completed_at: None,
+            segments: Vec::new(),
+        };
+
+        self.db.insert_download(&item)?;
+        self.emit_changed();
+
+        if start_immediately {
+            self.start_if_slot_or_queue(&item.id);
+        }
+
+        Ok(item)
+    }
+
     pub async fn add_download(self: &Arc<Self>, req: AddDownloadRequest) -> Result<DownloadItem, String> {
         let url = req.url.trim().to_string();
         if url.is_empty() || (!url.starts_with("http://") && !url.starts_with("https://")) {

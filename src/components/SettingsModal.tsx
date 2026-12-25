@@ -266,7 +266,7 @@ export function SettingsModal({ settings, onClose, onSave }: Props) {
               </div>
             </div>
             <p className="text-[11px] text-slate-500">
-              Load the <code className="text-slate-300">extension/</code> folder in Chrome/Edge → Extensions → Developer Mode → Load unpacked, then paste this token into the FluxDM popup.
+              Load the <code className="text-slate-300">extension/</code> folder in Chrome/Edge → Developer Mode → Load unpacked. The extension auto-pairs with FluxDM automatically—manual token copying is optional.
             </p>
           </div>
 
