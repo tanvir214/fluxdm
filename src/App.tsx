@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Gauge,
+  Info,
   Pause,
   Play,
   Plus,
@@ -25,6 +26,7 @@ import { DetailDrawer } from "./components/DetailDrawer";
 import { AddDownloadModal } from "./components/AddDownloadModal";
 import { BatchDownloadModal } from "./components/BatchDownloadModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { AboutModal } from "./components/AboutModal";
 import { RefreshUrlModal } from "./components/RefreshUrlModal";
 import { DeleteModal } from "./components/DeleteModal";
 
@@ -53,6 +55,7 @@ export default function App() {
   const [confirmQueue, setConfirmQueue] = useState<AddDownloadRequest[]>([]);
   const [batchPayload, setBatchPayload] = useState<BatchDownloadPayload | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
   const [refreshTarget, setRefreshTarget] = useState<DownloadItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DownloadItem | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -150,6 +153,7 @@ export default function App() {
         setConfirmQueue((prev) => prev.slice(1));
         setBatchPayload(null);
         setShowSettings(false);
+        setShowAbout(false);
         setRefreshTarget(null);
         setDeleteTarget(null);
       }
@@ -304,6 +308,14 @@ export default function App() {
           >
             <Settings className="w-4 h-4" />
           </button>
+
+          <button
+            onClick={() => setShowAbout(true)}
+            className="p-2 rounded-lg text-slate-300 hover:bg-[#1b2435] cursor-pointer"
+            title="About FluxDM"
+          >
+            <Info className="w-4 h-4" />
+          </button>
         </div>
       </header>
 
@@ -367,6 +379,13 @@ export default function App() {
               Bridge {settings.browserBridgeEnabled ? `:${settings.browserBridgePort}` : "Off"}
             </span>
           </button>
+          <button
+            onClick={() => setShowAbout(true)}
+            className="inline-flex items-center gap-1 hover:text-sky-300 cursor-pointer"
+            title="About FluxDM"
+          >
+            <span>v0.6.1</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-4">
@@ -428,6 +447,7 @@ export default function App() {
           onSave={handleSaveSettings}
         />
       )}
+      {showAbout && <AboutModal onClose={() => setShowAbout(false)} />}
       {refreshTarget && (
         <RefreshUrlModal
           item={refreshTarget}
