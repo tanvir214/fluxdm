@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9.0 — 2026-12-26
+- **System Tray (IDM-style):** Clicking the close (`×`) button hides FluxDM to the Windows system tray instead of exiting, keeping active downloads and the browser extension bridge running in the background.
+- **Tray Menu:** Left-click restores FluxDM; right-click offers **Show FluxDM**, **Add Download...**, **Start Queue**, **Pause All**, and **Exit FluxDM**.
+- **Extension:** Updated popup UI (`v0.8.1`).
+
 ## v0.8.0 — 2026-12-25
 - **Performance:** Zero-copy `bytes::Bytes` disk writer pipeline (eliminates per-chunk heap copies).
 - **Performance:** Sequential seek-elision in the dedicated disk writer thread.

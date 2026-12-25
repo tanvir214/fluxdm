@@ -35,7 +35,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultMaxConnections: 8,
   maxConcurrentDownloads: 3,
   speedLimitBytesPerSec: 0,
-  defaultUserAgent: "FluxDM/0.8",
+  defaultUserAgent: "FluxDM/0.9",
   autoStartQueued: true,
   browserBridgeEnabled: true,
   browserBridgePort: 47291,
@@ -83,6 +83,7 @@ export default function App() {
     let unlistenCompleted: (() => void) | undefined;
     let unlistenConfirm: (() => void) | undefined;
     let unlistenBatch: (() => void) | undefined;
+    let unlistenOpenAdd: (() => void) | undefined;
 
     void api.onProgress((payload) => {
       setTotalSpeed(payload.totalSpeed);
@@ -132,12 +133,19 @@ export default function App() {
       unlistenBatch = fn;
     });
 
+    void api.onOpenAdd(() => {
+      setShowAddModal(true);
+    }).then((fn) => {
+      unlistenOpenAdd = fn;
+    });
+
     return () => {
       unlistenProgress?.();
       unlistenChanged?.();
       unlistenCompleted?.();
       unlistenConfirm?.();
       unlistenBatch?.();
+      unlistenOpenAdd?.();
     };
   }, [refreshList, showToast]);
 
@@ -402,7 +410,7 @@ export default function App() {
             className="inline-flex items-center gap-1 hover:text-sky-300 cursor-pointer"
             title="About FluxDM"
           >
-            <span>v0.8.0</span>
+            <span>v0.9.0</span>
           </button>
         </div>
 

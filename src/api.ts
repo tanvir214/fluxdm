@@ -70,4 +70,7 @@ export const api = {
 
   onBatchRequest: (handler: (payload: BatchDownloadPayload) => void): Promise<UnlistenFn> =>
     listen<BatchDownloadPayload>("downloads:batch", (e) => handler(e.payload)),
+
+  onOpenAdd: (handler: () => void): Promise<UnlistenFn> =>
+    listen("ui:open-add", () => handler()),
 };
