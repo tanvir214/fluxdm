@@ -15,19 +15,29 @@ import { CATEGORIES, formatBytes } from "../format";
 
 interface Props {
   settings: AppSettings;
+  initialRequest?: AddDownloadRequest | null;
+  queueRemaining?: number;
   onClose: () => void;
   onSubmit: (req: AddDownloadRequest) => Promise<void>;
 }
 
-export function AddDownloadModal({ settings, onClose, onSubmit }: Props) {
-  const [url, setUrl] = useState("");
-  const [fileName, setFileName] = useState("");
-  const [saveDir, setSaveDir] = useState(settings.defaultSaveDir);
-  const [category, setCategory] = useState("Auto");
-  const [maxConnections, setMaxConnections] = useState(settings.defaultMaxConnections);
-  const [referer, setReferer] = useState("");
-  const [userAgent, setUserAgent] = useState("");
-  const [cookies, setCookies] = useState("");
+export function AddDownloadModal({
+  settings,
+  initialRequest = null,
+  queueRemaining = 0,
+  onClose,
+  onSubmit,
+}: Props) {
+  const [url, setUrl] = useState(initialRequest?.url ?? "");
+  const [fileName, setFileName] = useState(initialRequest?.fileName ?? "");
+  const [saveDir, setSaveDir] = useState(initialRequest?.saveDir || settings.defaultSaveDir);
+  const [category, setCategory] = useState(initialRequest?.category || "Auto");
+  const [maxConnections, setMaxConnections] = useState(
+    initialRequest?.maxConnections ?? settings.defaultMaxConnections,
+  );
+  const [referer, setReferer] = useState(initialRequest?.referer ?? "");
+  const [userAgent, setUserAgent] = useState(initialRequest?.userAgent ?? "");
+  const [cookies, setCookies] = useState(initialRequest?.cookies ?? "");
   const [selectedVariantUrl, setSelectedVariantUrl] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -50,8 +60,8 @@ export function AddDownloadModal({ settings, onClose, onSubmit }: Props) {
         cookies || undefined,
       );
       setProbe(res);
-      setFileName(res.fileName);
-      setCategory(res.category);
+      setFileName((prev) => prev.trim() || res.fileName);
+      setCategory((prev) => (prev === "Auto" ? res.category : prev));
       if (res.isHls && res.hlsVariants.length > 0) {
         setSelectedVariantUrl(res.hlsVariants[0].url);
       } else {
@@ -65,7 +75,7 @@ export function AddDownloadModal({ settings, onClose, onSubmit }: Props) {
     }
   };
 
-  // Auto-probe when user pastes a valid URL
+  // Auto-probe immediately for browser-intercepted links, or debounced when typing/pasting.
   useEffect(() => {
     const trimmed = url.trim();
     if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
@@ -73,9 +83,10 @@ export function AddDownloadModal({ settings, onClose, onSubmit }: Props) {
       setProbeError(null);
       return;
     }
+    const delay = initialRequest && trimmed === initialRequest.url.trim() ? 0 : 550;
     const timer = setTimeout(() => {
       void runProbe(trimmed);
-    }, 550);
+    }, delay);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
@@ -109,7 +120,7 @@ export function AddDownloadModal({ settings, onClose, onSubmit }: Props) {
         referer: referer.trim() || undefined,
         userAgent: userAgent.trim() || undefined,
         cookies: cookies.trim() || undefined,
-        isHls: probe?.isHls || false,
+        isHls: Boolean(initialRequest?.isHls) || probe?.isHls || false,
         startImmediately,
       });
       onClose();
@@ -124,7 +135,16 @@ export function AddDownloadModal({ settings, onClose, onSubmit }: Props) {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4">
       <div className="w-full max-w-lg rounded-xl bg-[#111722] border border-[#253147] shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#1f2a3d]">
-          <h2 className="text-sm font-semibold text-slate-100">Add New Download</h2>
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-sm font-semibold text-slate-100">
+              {initialRequest ? "Download File Info" : "Add New Download"}
+            </h2>
+            {initialRequest && (
+              <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px] font-medium">
+                From Browser{queueRemaining > 0 ? ` (+${queueRemaining} waiting)` : ""}
+              </span>
+            )}
+          </div>
           <button
             onClick={onClose}
             className="p-1 rounded hover:bg-[#1e293d] text-slate-400 hover:text-slate-200 cursor-pointer"
@@ -327,7 +347,7 @@ export function AddDownloadModal({ settings, onClose, onSubmit }: Props) {
             onClick={() => void handleAdd(false)}
             className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[#1b2435] hover:bg-[#243148] text-slate-200 border border-[#2a3852] disabled:opacity-50 cursor-pointer"
           >
-            Add Paused
+            {initialRequest ? "Download Later" : "Add Paused"}
           </button>
           <button
             type="button"

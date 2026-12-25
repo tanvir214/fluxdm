@@ -60,4 +60,7 @@ export const api = {
 
   onCompleted: (handler: (id: string) => void): Promise<UnlistenFn> =>
     listen<string>("downloads:completed", (e) => handler(e.payload)),
+
+  onConfirmRequest: (handler: (req: AddDownloadRequest) => void): Promise<UnlistenFn> =>
+    listen<AddDownloadRequest>("downloads:confirm", (e) => handler(e.payload)),
 };

@@ -92,6 +92,7 @@ export interface AddDownloadRequest {
   cookies?: string;
   isHls?: boolean;
   startImmediately?: boolean;
+  confirm?: boolean;
 }
 
 export interface RefreshUrlRequest {

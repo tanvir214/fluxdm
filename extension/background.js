@@ -5,6 +5,7 @@ const DEFAULT_CONFIG = {
   port: 47291,
   token: "",
   interceptDownloads: true,
+  askBeforeDownload: true,
   showVideoButton: true,
   filterByExtension: true,
   allowedExtensions: DEFAULT_EXTENSIONS,
@@ -260,6 +261,7 @@ chrome.downloads.onDeterminingFilename.addListener((downloadItem, suggest) => {
       cookies: cookies || undefined,
       isHls: isHlsUrl(url),
       startImmediately: true,
+      confirm: Boolean(config.askBeforeDownload),
     });
 
     if (result.ok) {
@@ -287,6 +289,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (isHls && tab?.title) {
       fileName = trimFilename(tab.title + ".mp4");
     }
+    const config = await getConfig();
     await sendToFluxDM({
       url: targetUrl,
       fileName,
@@ -295,6 +298,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       cookies: cookies || undefined,
       isHls,
       startImmediately: true,
+      confirm: Boolean(config.askBeforeDownload),
     });
     return;
   }
@@ -305,6 +309,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     const list = Array.from(map.values()).reverse();
     const best = list.find((m) => m.isHls) || list[0];
     const cookies = await getCookieHeader(best.url);
+    const config = await getConfig();
     let fileName = trimFilename(best.fileName);
     if (best.isHls && tab.title) {
       fileName = trimFilename(tab.title + ".mp4");
@@ -317,6 +322,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       cookies: cookies || undefined,
       isHls: Boolean(best.isHls),
       startImmediately: true,
+      confirm: Boolean(config.askBeforeDownload),
     });
   }
 });
@@ -414,6 +420,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (title && isHls) {
         fileName = trimFilename(title + ".mp4");
       }
+      const config = await getConfig();
       const res = await sendToFluxDM({
         url,
         fileName,
@@ -422,6 +429,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         cookies: cookies || undefined,
         isHls,
         startImmediately: true,
+        confirm: Boolean(config.askBeforeDownload),
       });
       sendResponse(res);
       return;

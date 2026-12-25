@@ -21,6 +21,7 @@ async function init() {
   const pairText = document.getElementById("pairText");
   const repairBtn = document.getElementById("repairBtn");
   const interceptToggle = document.getElementById("interceptToggle");
+  const confirmToggle = document.getElementById("confirmToggle");
   const videoBtnToggle = document.getElementById("videoBtnToggle");
   const extFilterToggle = document.getElementById("extFilterToggle");
   const extInput = document.getElementById("extInput");
@@ -31,6 +32,7 @@ async function init() {
 
   const stored = await chrome.storage.local.get({
     interceptDownloads: true,
+    askBeforeDownload: true,
     showVideoButton: true,
     filterByExtension: true,
     allowedExtensions: DEFAULT_EXTENSIONS,
@@ -39,6 +41,7 @@ async function init() {
   });
 
   interceptToggle.checked = Boolean(stored.interceptDownloads);
+  confirmToggle.checked = Boolean(stored.askBeforeDownload);
   videoBtnToggle.checked = Boolean(stored.showVideoButton);
   extFilterToggle.checked = Boolean(stored.filterByExtension);
   extInput.value = stored.allowedExtensions;
@@ -48,6 +51,13 @@ async function init() {
   interceptToggle.addEventListener("change", async () => {
     await chrome.storage.local.set({ interceptDownloads: interceptToggle.checked });
     showFeedback(interceptToggle.checked ? "Auto-grab enabled" : "Auto-grab paused");
+  });
+
+  confirmToggle.addEventListener("change", async () => {
+    await chrome.storage.local.set({ askBeforeDownload: confirmToggle.checked });
+    showFeedback(
+      confirmToggle.checked ? "Confirm popup enabled" : "Downloads will start immediately",
+    );
   });
 
   videoBtnToggle.addEventListener("change", async () => {

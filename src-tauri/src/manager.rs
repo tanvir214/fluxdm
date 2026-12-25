@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::{mpsc, watch};
 
 pub struct DownloadManager {
@@ -81,6 +81,23 @@ impl DownloadManager {
 
     fn emit_changed(&self) {
         let _ = self.app.emit("downloads:changed", ());
+    }
+
+    /// Pops up the FluxDM window and sends an intercepted download request
+    /// to the UI so the user can confirm/edit filename, folder, and connections (like IDM).
+    pub fn request_confirm(&self, req: AddDownloadRequest) -> Result<(), String> {
+        let url = req.url.trim();
+        if url.is_empty() || (!url.starts_with("http://") && !url.starts_with("https://")) {
+            return Err("Please enter a valid http:// or https:// URL.".to_string());
+        }
+        if let Some(win) = self.app.get_webview_window("main") {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+        self.app
+            .emit("downloads:confirm", &req)
+            .map_err(|e| format!("failed to emit confirm dialog: {}", e))
     }
 
     pub fn list_downloads(&self) -> Result<Vec<DownloadItem>, String> {

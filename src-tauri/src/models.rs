@@ -188,7 +188,7 @@ pub struct ProbeResult {
     pub hls_variants: Vec<HlsVariant>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddDownloadRequest {
     pub url: String,
@@ -202,6 +202,7 @@ pub struct AddDownloadRequest {
     pub cookies: Option<String>,
     pub is_hls: Option<bool>,
     pub start_immediately: Option<bool>,
+    pub confirm: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

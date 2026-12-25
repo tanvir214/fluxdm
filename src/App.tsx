@@ -31,7 +31,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultMaxConnections: 8,
   maxConcurrentDownloads: 3,
   speedLimitBytesPerSec: 0,
-  defaultUserAgent: "FluxDM/0.3",
+  defaultUserAgent: "FluxDM/0.4",
   autoStartQueued: true,
   browserBridgeEnabled: true,
   browserBridgePort: 47291,
@@ -48,6 +48,7 @@ export default function App() {
   const [totalSpeed, setTotalSpeed] = useState(0);
 
   const [showAddModal, setShowAddModal] = useState(false);
+  const [confirmQueue, setConfirmQueue] = useState<AddDownloadRequest[]>([]);
   const [showSettings, setShowSettings] = useState(false);
   const [refreshTarget, setRefreshTarget] = useState<DownloadItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DownloadItem | null>(null);
@@ -74,6 +75,7 @@ export default function App() {
     let unlistenProgress: (() => void) | undefined;
     let unlistenChanged: (() => void) | undefined;
     let unlistenCompleted: (() => void) | undefined;
+    let unlistenConfirm: (() => void) | undefined;
 
     void api.onProgress((payload) => {
       setTotalSpeed(payload.totalSpeed);
@@ -111,10 +113,17 @@ export default function App() {
       unlistenCompleted = fn;
     });
 
+    void api.onConfirmRequest((req) => {
+      setConfirmQueue((prev) => [...prev, req]);
+    }).then((fn) => {
+      unlistenConfirm = fn;
+    });
+
     return () => {
       unlistenProgress?.();
       unlistenChanged?.();
       unlistenCompleted?.();
+      unlistenConfirm?.();
     };
   }, [refreshList, showToast]);
 
@@ -127,6 +136,7 @@ export default function App() {
       }
       if (e.key === "Escape") {
         setShowAddModal(false);
+        setConfirmQueue((prev) => prev.slice(1));
         setShowSettings(false);
         setRefreshTarget(null);
         setDeleteTarget(null);
@@ -368,7 +378,17 @@ export default function App() {
       </footer>
 
       {/* Modals */}
-      {showAddModal && (
+      {confirmQueue.length > 0 && (
+        <AddDownloadModal
+          key={`confirm-${confirmQueue[0].url}-${confirmQueue.length}`}
+          settings={settings}
+          initialRequest={confirmQueue[0]}
+          queueRemaining={Math.max(0, confirmQueue.length - 1)}
+          onClose={() => setConfirmQueue((prev) => prev.slice(1))}
+          onSubmit={handleAdd}
+        />
+      )}
+      {confirmQueue.length === 0 && showAddModal && (
         <AddDownloadModal
           settings={settings}
           onClose={() => setShowAddModal(false)}

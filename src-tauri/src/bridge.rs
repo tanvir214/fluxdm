@@ -161,7 +161,7 @@ async fn handle_connection(mut stream: TcpStream, manager: Arc<DownloadManager>)
             &mut stream,
             "200 OK",
             origin.as_deref(),
-            r#"{"ok":true,"app":"FluxDM","version":"0.3.0"}"#,
+            r#"{"ok":true,"app":"FluxDM","version":"0.4.0"}"#,
         )
         .await;
     }
@@ -183,7 +183,7 @@ async fn handle_connection(mut stream: TcpStream, manager: Arc<DownloadManager>)
             "ok": true,
             "token": s.browser_bridge_token,
             "port": s.browser_bridge_port,
-            "version": "0.3.0"
+            "version": "0.4.0"
         })
         .to_string();
         return send_json(&mut stream, "200 OK", origin.as_deref(), &payload).await;
@@ -218,6 +218,29 @@ async fn handle_connection(mut stream: TcpStream, manager: Arc<DownloadManager>)
         if path == "/api/add-hls" {
             req.is_hls = Some(true);
         }
+
+        // If extension requests confirmation, pop up FluxDM's Download File Info dialog
+        // immediately and return 200 OK so Chrome cancels its duplicate download right away.
+        if req.confirm.unwrap_or(false) {
+            let file_name = req.file_name.clone().unwrap_or_default();
+            match manager.request_confirm(req) {
+                Ok(()) => {
+                    let payload = serde_json::json!({
+                        "ok": true,
+                        "pendingConfirm": true,
+                        "fileName": file_name
+                    })
+                    .to_string();
+                    return send_json(&mut stream, "200 OK", origin.as_deref(), &payload).await;
+                }
+                Err(e) => {
+                    let payload = serde_json::json!({ "error": e }).to_string();
+                    return send_json(&mut stream, "400 Bad Request", origin.as_deref(), &payload)
+                        .await;
+                }
+            }
+        }
+
         // Fast enqueue returns in milliseconds so the browser cancels its duplicate download immediately;
         // network probing happens asynchronously inside the download worker.
         match manager.add_download_fast(req).await {
