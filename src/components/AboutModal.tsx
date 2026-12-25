@@ -53,7 +53,7 @@ export function AboutModal({ onClose }: Props) {
               <div className="flex items-center gap-2">
                 <h3 className="text-base font-bold text-slate-100 tracking-tight">FluxDM</h3>
                 <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px] font-semibold tabular-nums">
-                  v0.6.1
+                  v0.6.2
                 </span>
               </div>
               <p className="text-slate-400 mt-0.5">
