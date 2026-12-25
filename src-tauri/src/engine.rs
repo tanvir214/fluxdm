@@ -149,6 +149,11 @@ pub async fn probe_url(
     let mut last_modified: Option<String> = None;
     let mut content_type: Option<String> = None;
 
+    // Fast path for YouTube and other yt-dlp supported video sites.
+    if crate::ytdlp::looks_like_ytdlp_url(url) {
+        return crate::ytdlp::probe_ytdlp(url).await;
+    }
+
     // Fast path for obvious HLS (.m3u8) URLs.
     if crate::hls::looks_like_hls(url, None) {
         let variants = crate::hls::probe_hls_variants(client, url, referer, user_agent, cookies)
@@ -170,6 +175,7 @@ pub async fn probe_url(
             content_type: Some("application/vnd.apple.mpegurl".to_string()),
             category: "Video".to_string(),
             is_hls: true,
+            is_ytdlp: false,
             hls_variants: variants,
         });
     }
@@ -313,6 +319,7 @@ pub async fn probe_url(
         content_type,
         category,
         is_hls,
+        is_ytdlp: false,
         hls_variants,
     })
 }
@@ -1544,6 +1551,8 @@ mod tests {
             user_agent: None,
             cookies: None,
             is_hls: false,
+            is_ytdlp: false,
+            ytdlp_format: None,
             error_message: None,
             created_at: chrono::Utc::now().to_rfc3339(),
             completed_at: None,
@@ -1613,6 +1622,8 @@ mod tests {
             user_agent: None,
             cookies: None,
             is_hls: false,
+            is_ytdlp: false,
+            ytdlp_format: None,
             error_message: None,
             created_at: chrono::Utc::now().to_rfc3339(),
             completed_at: None,
@@ -1702,6 +1713,8 @@ mod tests {
             user_agent: None,
             cookies: None,
             is_hls: false,
+            is_ytdlp: false,
+            ytdlp_format: None,
             error_message: None,
             created_at: chrono::Utc::now().to_rfc3339(),
             completed_at: None,

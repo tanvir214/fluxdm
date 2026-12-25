@@ -107,10 +107,54 @@ async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab) return;
 
+  function isVideoSite(rawUrl) {
+    const low = String(rawUrl || "").toLowerCase();
+    return [
+      "youtube.com/watch",
+      "youtube.com/shorts/",
+      "youtube.com/live/",
+      "music.youtube.com/watch",
+      "youtu.be/",
+      "vimeo.com/",
+      "tiktok.com/",
+      "twitter.com/",
+      "x.com/",
+      "instagram.com/reel",
+      "instagram.com/p/",
+      "facebook.com/watch",
+      "facebook.com/reel",
+      "fb.watch/",
+      "twitch.tv/",
+      "dailymotion.com/video",
+      "bilibili.com/video",
+      "reddit.com/r/",
+    ].some((p) => low.includes(p));
+  }
+
   chrome.runtime.sendMessage({ type: "GET_MEDIA", tabId: tab.id }, (res) => {
-    if (!res || !res.items || res.items.length === 0) return;
+    const items = [];
+    if (tab.url && isVideoSite(tab.url)) {
+      const cleanTitle = (tab.title || "video")
+        .replace(/\s*-\s*YouTube$/i, "")
+        .replace(/[<>:"/\\|?*]+/g, "_")
+        .trim()
+        .slice(0, 100);
+      items.push({
+        url: tab.url,
+        fileName: `${cleanTitle || "video"}.mp4`,
+        isHls: false,
+        isYtdlp: true,
+        contentType: "YouTube / yt-dlp",
+        size: null,
+        referer: tab.url,
+      });
+    }
+    if (res && Array.isArray(res.items)) {
+      for (const it of res.items) items.push(it);
+    }
+    if (items.length === 0) return;
     mediaList.innerHTML = "";
-    for (const item of res.items) {
+    for (const item of items) {
       const card = document.createElement("div");
       card.className = "media-item";
 
@@ -124,7 +168,12 @@ async function init() {
 
       const sub = document.createElement("div");
       sub.className = "media-sub";
-      if (item.isHls) {
+      if (item.isYtdlp) {
+        const badge = document.createElement("span");
+        badge.className = "badge-hls";
+        badge.textContent = "YT-DLP";
+        sub.appendChild(badge);
+      } else if (item.isHls) {
         const badge = document.createElement("span");
         badge.className = "badge-hls";
         badge.textContent = "HLS";
@@ -147,7 +196,8 @@ async function init() {
             type: "SEND_ITEM",
             url: item.url,
             fileName: item.fileName,
-            isHls: item.isHls,
+            isHls: Boolean(item.isHls),
+            isYtdlp: Boolean(item.isYtdlp),
             referer: item.referer || tab.url,
             tabUrl: tab.url,
             tabTitle: tab.title,

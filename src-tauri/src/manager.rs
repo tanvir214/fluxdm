@@ -2,6 +2,7 @@ use crate::bridge::spawn_bridge;
 use crate::db::Database;
 use crate::engine::{build_client, probe_url, run_download, EngineOutcome, RunContext, MIN_SPLIT_SIZE};
 use crate::hls::{looks_like_hls, resolve_ffmpeg, run_hls_download};
+use crate::ytdlp::{looks_like_ytdlp_url, run_ytdlp_download};
 use crate::models::{
     default_bridge_token, detect_category, sanitize_filename, unique_path, AddDownloadRequest,
     AppSettings, DownloadItem, DownloadProgressItem, DownloadStatus, ProbeResult,
@@ -204,14 +205,24 @@ impl DownloadManager {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| settings.default_user_agent.clone());
 
-        let is_hls = req.is_hls.unwrap_or(false) || looks_like_hls(&url, None);
+        let is_ytdlp = req.is_ytdlp.unwrap_or(false) || looks_like_ytdlp_url(&url);
+        let is_hls = !is_ytdlp && (req.is_hls.unwrap_or(false) || looks_like_hls(&url, None));
 
         let raw_name = req
             .file_name
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| crate::engine::filename_from_url(&url));
         let mut clean_name = sanitize_filename(&raw_name);
-        if is_hls && !clean_name.to_ascii_lowercase().ends_with(".mp4") {
+        if is_ytdlp && req.ytdlp_format.as_deref() == Some("audio:mp3") {
+            let base = clean_name
+                .strip_suffix(".mp4")
+                .or_else(|| clean_name.strip_suffix(".MP4"))
+                .unwrap_or(&clean_name);
+            clean_name = sanitize_filename(&format!("{}.mp3", base));
+        } else if (is_hls || is_ytdlp)
+            && !clean_name.to_ascii_lowercase().ends_with(".mp4")
+            && !clean_name.to_ascii_lowercase().ends_with(".mp3")
+        {
             let base = clean_name
                 .strip_suffix(".m3u8")
                 .or_else(|| clean_name.strip_suffix(".M3U8"))
@@ -228,7 +239,9 @@ impl DownloadManager {
         let full_path = full_path_buf.to_string_lossy().to_string();
         let part_path = format!("{}.fluxpart", full_path);
 
-        let category = if is_hls {
+        let category = if is_ytdlp && req.ytdlp_format.as_deref() == Some("audio:mp3") {
+            "Music".to_string()
+        } else if is_hls || is_ytdlp {
             "Video".to_string()
         } else {
             req.category
@@ -257,7 +270,7 @@ impl DownloadManager {
             status,
             category,
             queue_name: req.queue_name.unwrap_or_else(|| "Main".to_string()),
-            accept_ranges: is_hls,
+            accept_ranges: is_hls || is_ytdlp,
             max_connections: req
                 .max_connections
                 .unwrap_or(settings.default_max_connections)
@@ -270,6 +283,8 @@ impl DownloadManager {
             user_agent: Some(ua),
             cookies: req.cookies.filter(|s| !s.trim().is_empty()),
             is_hls,
+            is_ytdlp,
+            ytdlp_format: req.ytdlp_format.filter(|s| !s.trim().is_empty()),
             error_message: None,
             created_at: chrono::Utc::now().to_rfc3339(),
             completed_at: None,
@@ -316,9 +331,13 @@ impl DownloadManager {
         .await
         .ok();
 
-        let is_hls = req.is_hls.unwrap_or(false)
-            || probe.as_ref().map(|p| p.is_hls).unwrap_or(false)
-            || looks_like_hls(&url, None);
+        let is_ytdlp = req.is_ytdlp.unwrap_or(false)
+            || probe.as_ref().map(|p| p.is_ytdlp).unwrap_or(false)
+            || looks_like_ytdlp_url(&url);
+        let is_hls = !is_ytdlp
+            && (req.is_hls.unwrap_or(false)
+                || probe.as_ref().map(|p| p.is_hls).unwrap_or(false)
+                || looks_like_hls(&url, None));
 
         let raw_name = req
             .file_name
@@ -326,7 +345,16 @@ impl DownloadManager {
             .or_else(|| probe.as_ref().map(|p| p.file_name.clone()))
             .unwrap_or_else(|| crate::engine::filename_from_url(&url));
         let mut clean_name = sanitize_filename(&raw_name);
-        if is_hls && !clean_name.to_ascii_lowercase().ends_with(".mp4") {
+        if is_ytdlp && req.ytdlp_format.as_deref() == Some("audio:mp3") {
+            let base = clean_name
+                .strip_suffix(".mp4")
+                .or_else(|| clean_name.strip_suffix(".MP4"))
+                .unwrap_or(&clean_name);
+            clean_name = sanitize_filename(&format!("{}.mp3", base));
+        } else if (is_hls || is_ytdlp)
+            && !clean_name.to_ascii_lowercase().ends_with(".mp4")
+            && !clean_name.to_ascii_lowercase().ends_with(".mp3")
+        {
             let base = clean_name
                 .strip_suffix(".m3u8")
                 .or_else(|| clean_name.strip_suffix(".M3U8"))
@@ -344,7 +372,9 @@ impl DownloadManager {
         let part_path = format!("{}.fluxpart", full_path);
 
         let content_type = probe.as_ref().and_then(|p| p.content_type.clone());
-        let category = if is_hls {
+        let category = if is_ytdlp && req.ytdlp_format.as_deref() == Some("audio:mp3") {
+            "Music".to_string()
+        } else if is_hls || is_ytdlp {
             "Video".to_string()
         } else {
             req.category
@@ -366,7 +396,7 @@ impl DownloadManager {
             save_dir,
             full_path,
             part_path,
-            total_size: if is_hls {
+            total_size: if is_hls || is_ytdlp {
                 None
             } else {
                 probe.as_ref().and_then(|p| p.total_size)
@@ -377,7 +407,7 @@ impl DownloadManager {
             status,
             category,
             queue_name: req.queue_name.unwrap_or_else(|| "Main".to_string()),
-            accept_ranges: if is_hls {
+            accept_ranges: if is_hls || is_ytdlp {
                 true
             } else {
                 probe.as_ref().map(|p| p.accept_ranges).unwrap_or(false)
@@ -394,6 +424,8 @@ impl DownloadManager {
             user_agent: Some(ua),
             cookies: req.cookies.filter(|s| !s.trim().is_empty()),
             is_hls,
+            is_ytdlp,
+            ytdlp_format: req.ytdlp_format.filter(|s| !s.trim().is_empty()),
             error_message: None,
             created_at: chrono::Utc::now().to_rfc3339(),
             completed_at: None,
@@ -619,7 +651,10 @@ impl DownloadManager {
         };
 
         tauri::async_runtime::spawn(async move {
-            let outcome = if item.is_hls {
+            let outcome = if item.is_ytdlp {
+                let s = mgr.get_settings();
+                run_ytdlp_download(item, ctx, s.speed_limit_bytes_per_sec, s.ffmpeg_path).await
+            } else if item.is_hls {
                 let ffmpeg_path = mgr.get_settings().ffmpeg_path;
                 run_hls_download(item, ctx, ffmpeg_path).await
             } else {

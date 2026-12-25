@@ -142,13 +142,18 @@ export function DownloadTable({
                         className="text-[11px] text-slate-500 flex items-center gap-1.5 min-w-0 overflow-hidden"
                         title={d.url}
                       >
+                        {d.isYtdlp && (
+                          <span className="shrink-0 px-1 py-0 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[9px] font-bold">
+                            YT
+                          </span>
+                        )}
                         {d.isHls && (
                           <span className="shrink-0 px-1 py-0 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[9px] font-bold">
                             HLS
                           </span>
                         )}
                         <span className="truncate min-w-0">{extractHost(d.url)}</span>
-                        {d.acceptRanges && d.status !== "completed" && !d.isHls && (
+                        {d.acceptRanges && d.status !== "completed" && !d.isHls && !d.isYtdlp && (
                           <span className="shrink-0 text-sky-500/80 tabular-nums">
                             · {isActive ? d.activeConnections : d.segments.length || 1}/{d.maxConnections}
                           </span>

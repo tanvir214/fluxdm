@@ -6,6 +6,7 @@ mod hls;
 mod manager;
 mod models;
 mod throttle;
+mod ytdlp;
 
 use db::Database;
 use manager::DownloadManager;

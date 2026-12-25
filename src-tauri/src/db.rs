@@ -65,6 +65,8 @@ impl Database {
                 user_agent TEXT,
                 cookies TEXT,
                 is_hls INTEGER NOT NULL DEFAULT 0,
+                is_ytdlp INTEGER NOT NULL DEFAULT 0,
+                ytdlp_format TEXT,
                 error_message TEXT,
                 created_at TEXT NOT NULL,
                 completed_at TEXT
@@ -93,6 +95,11 @@ impl Database {
             "ALTER TABLE downloads ADD COLUMN is_hls INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        let _ = conn.execute(
+            "ALTER TABLE downloads ADD COLUMN is_ytdlp INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        let _ = conn.execute("ALTER TABLE downloads ADD COLUMN ytdlp_format TEXT", []);
         Ok(())
     }
 
@@ -150,12 +157,12 @@ impl Database {
                 id, url, file_name, save_dir, full_path, part_path, total_size,
                 downloaded_bytes, status, category, queue_name, accept_ranges,
                 max_connections, etag, last_modified, content_type, referer,
-                user_agent, cookies, is_hls, error_message, created_at, completed_at
+                user_agent, cookies, is_hls, is_ytdlp, ytdlp_format, error_message, created_at, completed_at
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7,
                 ?8, ?9, ?10, ?11, ?12,
                 ?13, ?14, ?15, ?16, ?17,
-                ?18, ?19, ?20, ?21, ?22, ?23
+                ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25
             )",
             params![
                 item.id,
@@ -178,6 +185,8 @@ impl Database {
                 item.user_agent,
                 item.cookies,
                 item.is_hls as i32,
+                item.is_ytdlp as i32,
+                item.ytdlp_format,
                 item.error_message,
                 item.created_at,
                 item.completed_at,
@@ -194,7 +203,7 @@ impl Database {
                 "SELECT id, url, file_name, save_dir, full_path, part_path, total_size,
                         downloaded_bytes, status, category, queue_name, accept_ranges,
                         max_connections, etag, last_modified, content_type, referer,
-                        user_agent, cookies, is_hls, error_message, created_at, completed_at
+                        user_agent, cookies, is_hls, is_ytdlp, ytdlp_format, error_message, created_at, completed_at
                  FROM downloads
                  ORDER BY created_at DESC",
             )
@@ -227,9 +236,11 @@ impl Database {
                     user_agent: row.get(17)?,
                     cookies: row.get(18)?,
                     is_hls: row.get::<_, i32>(19)? != 0,
-                    error_message: row.get(20)?,
-                    created_at: row.get(21)?,
-                    completed_at: row.get(22)?,
+                    is_ytdlp: row.get::<_, i32>(20)? != 0,
+                    ytdlp_format: row.get(21)?,
+                    error_message: row.get(22)?,
+                    created_at: row.get(23)?,
+                    completed_at: row.get(24)?,
                     segments: Vec::new(),
                 })
             })
@@ -256,7 +267,7 @@ impl Database {
                 "SELECT id, url, file_name, save_dir, full_path, part_path, total_size,
                         downloaded_bytes, status, category, queue_name, accept_ranges,
                         max_connections, etag, last_modified, content_type, referer,
-                        user_agent, cookies, is_hls, error_message, created_at, completed_at
+                        user_agent, cookies, is_hls, is_ytdlp, ytdlp_format, error_message, created_at, completed_at
                  FROM downloads WHERE id = ?1",
                 params![id],
                 |row| {
@@ -285,9 +296,11 @@ impl Database {
                         user_agent: row.get(17)?,
                         cookies: row.get(18)?,
                         is_hls: row.get::<_, i32>(19)? != 0,
-                        error_message: row.get(20)?,
-                        created_at: row.get(21)?,
-                        completed_at: row.get(22)?,
+                        is_ytdlp: row.get::<_, i32>(20)? != 0,
+                        ytdlp_format: row.get(21)?,
+                        error_message: row.get(22)?,
+                        created_at: row.get(23)?,
+                        completed_at: row.get(24)?,
                         segments: Vec::new(),
                     })
                 },

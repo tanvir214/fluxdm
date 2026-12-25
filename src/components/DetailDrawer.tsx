@@ -54,7 +54,7 @@ export function DetailDrawer({
             {item.fileName}
           </span>
           <span className="shrink-0 text-[11px] px-1.5 py-0.5 rounded bg-[#182132] text-slate-400 border border-[#233047]">
-            {item.isHls ? "HLS Stream" : item.acceptRanges ? "Multi-segment Resumable" : "Single-stream"}
+            {item.isYtdlp ? "Video Site (yt-dlp)" : item.isHls ? "HLS Stream" : item.acceptRanges ? "Multi-segment Resumable" : "Single-stream"}
           </span>
         </div>
 

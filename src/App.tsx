@@ -31,7 +31,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultMaxConnections: 8,
   maxConcurrentDownloads: 3,
   speedLimitBytesPerSec: 0,
-  defaultUserAgent: "FluxDM/0.4",
+  defaultUserAgent: "FluxDM/0.5",
   autoStartQueued: true,
   browserBridgeEnabled: true,
   browserBridgePort: 47291,

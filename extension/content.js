@@ -214,6 +214,31 @@
     }, 350);
   }
 
+  function isVideoSitePage(rawUrl) {
+    const low = String(rawUrl || "").toLowerCase();
+    const patterns = [
+      "youtube.com/watch",
+      "youtube.com/shorts/",
+      "youtube.com/live/",
+      "music.youtube.com/watch",
+      "youtu.be/",
+      "vimeo.com/",
+      "tiktok.com/",
+      "twitter.com/",
+      "x.com/",
+      "instagram.com/reel",
+      "instagram.com/p/",
+      "facebook.com/watch",
+      "facebook.com/reel",
+      "fb.watch/",
+      "twitch.tv/",
+      "dailymotion.com/video",
+      "bilibili.com/video",
+      "reddit.com/r/",
+    ];
+    return patterns.some((p) => low.includes(p));
+  }
+
   function sendSelected(item) {
     labelEl.textContent = "Sending...";
     chrome.runtime.sendMessage(
@@ -222,6 +247,7 @@
         url: item.url,
         fileName: item.fileName,
         isHls: Boolean(item.isHls),
+        isYtdlp: Boolean(item.isYtdlp),
         referer: item.referer || window.location.href,
         tabUrl: window.location.href,
         tabTitle: document.title,
@@ -230,9 +256,9 @@
         if (res && res.ok) {
           labelEl.textContent = "Sent to FluxDM!";
         } else {
-          labelEl.textContent = res?.error?.includes("token")
-            ? "Set token in popup"
-            : "FluxDM Offline";
+          labelEl.textContent = res?.error?.includes("Offline") || res?.error?.includes("running")
+            ? "FluxDM Offline"
+            : "Error sending";
         }
         menu.classList.remove("open");
         dropdownOpen = false;
@@ -274,6 +300,25 @@
     chrome.runtime.sendMessage({ type: "GET_MEDIA" }, (res) => {
       const candidates = [];
       const seen = new Set();
+
+      // Always offer yt-dlp page grab on YouTube and supported video sites first!
+      const pageUrl = window.location.href;
+      if (isVideoSitePage(pageUrl)) {
+        const cleanTitle = (document.title || "video")
+          .replace(/\s*-\s*YouTube$/i, "")
+          .replace(/[<>:"/\\|?*]+/g, "_")
+          .trim()
+          .slice(0, 100);
+        candidates.push({
+          url: pageUrl,
+          fileName: `${cleanTitle || "video"}.mp4`,
+          isHls: false,
+          isYtdlp: true,
+          size: null,
+        });
+        seen.add(pageUrl);
+      }
+
       if (res && Array.isArray(res.items)) {
         for (const it of res.items) {
           if (!seen.has(it.url)) {
@@ -313,7 +358,7 @@
 
         const tag = document.createElement("span");
         tag.className = "badge";
-        tag.textContent = c.isHls ? "HLS" : formatBytes(c.size) || "MEDIA";
+        tag.textContent = c.isYtdlp ? "HD" : c.isHls ? "HLS" : formatBytes(c.size) || "MEDIA";
         btn.appendChild(tag);
 
         btn.addEventListener("click", (ev) => {

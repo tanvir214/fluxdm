@@ -104,6 +104,10 @@ pub struct DownloadItem {
     pub user_agent: Option<String>,
     pub cookies: Option<String>,
     pub is_hls: bool,
+    #[serde(default)]
+    pub is_ytdlp: bool,
+    #[serde(default)]
+    pub ytdlp_format: Option<String>,
     pub error_message: Option<String>,
     pub created_at: String,
     pub completed_at: Option<String>,
@@ -185,6 +189,8 @@ pub struct ProbeResult {
     pub content_type: Option<String>,
     pub category: String,
     pub is_hls: bool,
+    #[serde(default)]
+    pub is_ytdlp: bool,
     pub hls_variants: Vec<HlsVariant>,
 }
 
@@ -201,6 +207,8 @@ pub struct AddDownloadRequest {
     pub user_agent: Option<String>,
     pub cookies: Option<String>,
     pub is_hls: Option<bool>,
+    pub is_ytdlp: Option<bool>,
+    pub ytdlp_format: Option<String>,
     pub start_immediately: Option<bool>,
     pub confirm: Option<bool>,
 }

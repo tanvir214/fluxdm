@@ -305,11 +305,25 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
   if (info.menuItemId === "fluxdm-download-page-media" && tab?.id >= 0) {
     const map = tabMedia.get(tab.id);
-    if (!map || map.size === 0) return;
+    const config = await getConfig();
+    if (!map || map.size === 0) {
+      // Fall back to sending page URL to FluxDM (works for YouTube & yt-dlp sites!).
+      if (tab.url && (tab.url.startsWith("http://") || tab.url.startsWith("https://"))) {
+        await sendToFluxDM({
+          url: tab.url,
+          fileName: trimFilename((tab.title || "video").replace(/\s*-\s*YouTube$/i, "") + ".mp4"),
+          referer: tab.url,
+          userAgent: navigator.userAgent,
+          isYtdlp: true,
+          startImmediately: true,
+          confirm: Boolean(config.askBeforeDownload),
+        });
+      }
+      return;
+    }
     const list = Array.from(map.values()).reverse();
     const best = list.find((m) => m.isHls) || list[0];
     const cookies = await getCookieHeader(best.url);
-    const config = await getConfig();
     let fileName = trimFilename(best.fileName);
     if (best.isHls && tab.title) {
       fileName = trimFilename(tab.title + ".mp4");
@@ -413,12 +427,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: false, error: "Invalid URL" });
         return;
       }
-      const isHls = Boolean(msg.isHls) || isHlsUrl(url);
+      const isYtdlp = Boolean(msg.isYtdlp);
+      const isHls = !isYtdlp && (Boolean(msg.isHls) || isHlsUrl(url));
       const cookies = await getCookieHeader(url);
       let fileName = trimFilename(msg.fileName || guessNameFromUrl(url, isHls));
       const title = msg.tabTitle || sender?.tab?.title || "";
-      if (title && isHls) {
-        fileName = trimFilename(title + ".mp4");
+      if (title && (isHls || isYtdlp)) {
+        fileName = trimFilename(title.replace(/\s*-\s*YouTube$/i, "") + ".mp4");
       }
       const config = await getConfig();
       const res = await sendToFluxDM({
@@ -428,6 +443,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         userAgent: navigator.userAgent,
         cookies: cookies || undefined,
         isHls,
+        isYtdlp,
         startImmediately: true,
         confirm: Boolean(config.askBeforeDownload),
       });

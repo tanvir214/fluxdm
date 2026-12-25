@@ -48,6 +48,8 @@ export interface DownloadItem {
   userAgent: string | null;
   cookies: string | null;
   isHls: boolean;
+  isYtdlp?: boolean;
+  ytdlpFormat?: string | null;
   errorMessage: string | null;
   createdAt: string;
   completedAt: string | null;
@@ -77,6 +79,7 @@ export interface ProbeResult {
   contentType: string | null;
   category: string;
   isHls: boolean;
+  isYtdlp?: boolean;
   hlsVariants: HlsVariant[];
 }
 
@@ -91,6 +94,8 @@ export interface AddDownloadRequest {
   userAgent?: string;
   cookies?: string;
   isHls?: boolean;
+  isYtdlp?: boolean;
+  ytdlpFormat?: string;
   startImmediately?: boolean;
   confirm?: boolean;
 }
