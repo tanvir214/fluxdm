@@ -3,7 +3,7 @@
 }
 
 body {
-  width: 340px;
+  width: 350px;
   margin: 0;
   padding: 12px;
   background: #0b0e14;
@@ -25,6 +25,13 @@ body {
   gap: 8px;
   font-weight: 700;
   font-size: 14px;
+}
+
+.ver {
+  font-size: 10px;
+  font-weight: 500;
+  color: #64748b;
+  margin-left: 2px;
 }
 
 .dot {
@@ -55,7 +62,7 @@ body {
   padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
 }
 
 .toggle-row {
@@ -63,6 +70,11 @@ body {
   align-items: center;
   justify-content: space-between;
   cursor: pointer;
+}
+
+.toggle-row.small {
+  font-size: 11px;
+  color: #cbd5e1;
 }
 
 .toggle-row input {
@@ -83,19 +95,53 @@ body {
   gap: 6px;
 }
 
-.row input {
-  flex: 1;
+input[type="text"],
+input[type="password"],
+input[type="number"],
+textarea {
+  width: 100%;
   background: #0b0f17;
   border: 1px solid #26334a;
   color: #e2e8f0;
   border-radius: 6px;
   padding: 5px 8px;
   font-size: 11px;
+  font-family: inherit;
   outline: none;
+  resize: vertical;
 }
 
-.row input:focus {
+.row input {
+  flex: 1;
+}
+
+input:focus,
+textarea:focus {
   border-color: #38bdf8;
+}
+
+.filters {
+  border-top: 1px solid #1e293b;
+  padding-top: 7px;
+}
+
+.filters summary {
+  cursor: pointer;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 600;
+  user-select: none;
+}
+
+.filters summary:hover {
+  color: #e2e8f0;
+}
+
+.filters-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 .btn-secondary {
@@ -110,6 +156,10 @@ body {
 
 .btn-secondary:hover {
   background: #27354f;
+}
+
+.btn-secondary.full {
+  width: 100%;
 }
 
 .btn-primary {
@@ -145,7 +195,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 240px;
+  max-height: 220px;
   overflow-y: auto;
 }
 
@@ -194,7 +244,7 @@ body {
 .empty {
   color: #64748b;
   text-align: center;
-  padding: 16px 8px;
+  padding: 14px 8px;
   background: #10151f;
   border: 1px dashed #222d40;
   border-radius: 7px;

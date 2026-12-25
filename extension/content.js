@@ -1,0 +1,393 @@
+(() => {
+  if (window.__fluxdmInjected) return;
+  window.__fluxdmInjected = true;
+
+  let enabled = true;
+  let activeVideo = null;
+  let hideTimer = null;
+  let dismissedFor = new WeakSet();
+  let dropdownOpen = false;
+
+  chrome.storage.local.get({ showVideoButton: true }, (res) => {
+    enabled = Boolean(res.showVideoButton);
+  });
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes.showVideoButton) {
+      enabled = Boolean(changes.showVideoButton.newValue);
+      if (!enabled) hideOverlay();
+    }
+  });
+
+  // Shadow DOM host keeps FluxDM button isolated from website CSS.
+  const host = document.createElement("div");
+  host.id = "fluxdm-floating-host";
+  host.style.cssText =
+    "position:fixed;z-index:2147483646;pointer-events:none;top:0;left:0;display:none;";
+  const shadow = host.attachShadow({ mode: "closed" });
+
+  const style = document.createElement("style");
+  style.textContent = `
+    .wrap {
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 12px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(11, 15, 23, 0.94);
+      color: #e2e8f0;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 7px;
+      padding: 5px 8px 5px 9px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+      user-select: none;
+      backdrop-filter: blur(8px);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .pill:hover {
+      background: rgba(17, 25, 38, 0.98);
+      border-color: rgba(56, 189, 248, 0.85);
+    }
+    .icon {
+      width: 14px;
+      height: 14px;
+      color: #38bdf8;
+      flex-shrink: 0;
+    }
+    .label {
+      font-weight: 600;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .close {
+      margin-left: 2px;
+      padding: 0 3px;
+      border-radius: 4px;
+      color: #94a3b8;
+      font-size: 13px;
+      line-height: 1;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    .close:hover {
+      color: #f8fafc;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .menu {
+      margin-top: 5px;
+      min-width: 220px;
+      max-width: 300px;
+      background: rgba(13, 18, 28, 0.97);
+      border: 1px solid #26344d;
+      border-radius: 8px;
+      padding: 4px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .menu.open {
+      display: flex;
+    }
+    .menu-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: #e2e8f0;
+      text-align: left;
+      cursor: pointer;
+      font-size: 11px;
+    }
+    .menu-item:hover {
+      background: rgba(56, 189, 248, 0.14);
+    }
+    .menu-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .badge {
+      background: rgba(56, 189, 248, 0.18);
+      color: #38bdf8;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 4px;
+      padding: 1px 4px;
+      font-size: 9px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .status {
+      padding: 6px 8px;
+      color: #94a3b8;
+      font-size: 11px;
+    }
+  `;
+
+  const wrap = document.createElement("div");
+  wrap.className = "wrap";
+
+  const pill = document.createElement("div");
+  pill.className = "pill";
+  pill.innerHTML = `
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3v12"></path>
+      <path d="m7 10 5 5 5-5"></path>
+      <path d="M5 21h14"></path>
+    </svg>
+    <span class="label" id="lbl">Download with FluxDM</span>
+    <button class="close" id="cls" title="Hide for this video">×</button>
+  `;
+
+  const menu = document.createElement("div");
+  menu.className = "menu";
+
+  wrap.appendChild(pill);
+  wrap.appendChild(menu);
+  shadow.appendChild(style);
+  shadow.appendChild(wrap);
+
+  const labelEl = shadow.getElementById("lbl");
+  const closeEl = shadow.getElementById("cls");
+
+  function ensureMounted() {
+    if (!host.isConnected && document.documentElement) {
+      document.documentElement.appendChild(host);
+    }
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return "";
+    const units = ["B", "KB", "MB", "GB"];
+    const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+    return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+  }
+
+  function positionOver(video) {
+    const rect = video.getBoundingClientRect();
+    if (
+      rect.width < 200 ||
+      rect.height < 120 ||
+      rect.bottom < 0 ||
+      rect.right < 0 ||
+      rect.top > window.innerHeight ||
+      rect.left > window.innerWidth
+    ) {
+      hideOverlay();
+      return;
+    }
+    ensureMounted();
+    host.style.display = "block";
+    const rightGap = Math.max(8, window.innerWidth - rect.right + 10);
+    const topPos = Math.max(8, rect.top + 10);
+    host.style.top = `${topPos}px`;
+    host.style.left = "auto";
+    host.style.right = `${rightGap}px`;
+  }
+
+  function hideOverlay() {
+    dropdownOpen = false;
+    menu.classList.remove("open");
+    host.style.display = "none";
+    activeVideo = null;
+  }
+
+  function scheduleHide() {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      if (!dropdownOpen) hideOverlay();
+    }, 350);
+  }
+
+  function sendSelected(item) {
+    labelEl.textContent = "Sending...";
+    chrome.runtime.sendMessage(
+      {
+        type: "SEND_ITEM",
+        url: item.url,
+        fileName: item.fileName,
+        isHls: Boolean(item.isHls),
+        referer: item.referer || window.location.href,
+        tabUrl: window.location.href,
+        tabTitle: document.title,
+      },
+      (res) => {
+        if (res && res.ok) {
+          labelEl.textContent = "Sent to FluxDM!";
+        } else {
+          labelEl.textContent = res?.error?.includes("token")
+            ? "Set token in popup"
+            : "FluxDM Offline";
+        }
+        menu.classList.remove("open");
+        dropdownOpen = false;
+        setTimeout(() => {
+          labelEl.textContent = "Download with FluxDM";
+        }, 2200);
+      },
+    );
+  }
+
+  function getDirectVideoSrc(video) {
+    if (!video) return null;
+    const src = video.currentSrc || video.src;
+    if (src && (src.startsWith("http://") || src.startsWith("https://"))) {
+      return {
+        url: src,
+        fileName:
+          (document.title || "video")
+            .replace(/[<>:"/\\|?*]+/g, "_")
+            .trim()
+            .slice(0, 100) + ".mp4",
+        isHls: src.toLowerCase().split("?")[0].endsWith(".m3u8"),
+        size: null,
+      };
+    }
+    return null;
+  }
+
+  closeEl.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (activeVideo) dismissedFor.add(activeVideo);
+    hideOverlay();
+  });
+
+  pill.addEventListener("click", (e) => {
+    if (e.target === closeEl) return;
+    e.stopPropagation();
+
+    chrome.runtime.sendMessage({ type: "GET_MEDIA" }, (res) => {
+      const candidates = [];
+      const seen = new Set();
+      if (res && Array.isArray(res.items)) {
+        for (const it of res.items) {
+          if (!seen.has(it.url)) {
+            seen.add(it.url);
+            candidates.push(it);
+          }
+        }
+      }
+      const direct = getDirectVideoSrc(activeVideo);
+      if (direct && !seen.has(direct.url)) {
+        candidates.unshift(direct);
+      }
+
+      if (candidates.length === 0) {
+        labelEl.textContent = "No stream detected yet";
+        setTimeout(() => {
+          labelEl.textContent = "Download with FluxDM";
+        }, 2000);
+        return;
+      }
+
+      if (candidates.length === 1) {
+        sendSelected(candidates[0]);
+        return;
+      }
+
+      // Show sleek stream picker dropdown when multiple streams are detected.
+      menu.innerHTML = "";
+      for (const c of candidates) {
+        const btn = document.createElement("button");
+        btn.className = "menu-item";
+        const nameSpan = document.createElement("span");
+        nameSpan.className = "menu-name";
+        nameSpan.textContent = c.fileName || "stream";
+        nameSpan.title = c.url;
+        btn.appendChild(nameSpan);
+
+        const tag = document.createElement("span");
+        tag.className = "badge";
+        tag.textContent = c.isHls ? "HLS" : formatBytes(c.size) || "MEDIA";
+        btn.appendChild(tag);
+
+        btn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          sendSelected(c);
+        });
+        menu.appendChild(btn);
+      }
+      dropdownOpen = !dropdownOpen;
+      menu.classList.toggle("open", dropdownOpen);
+    });
+  });
+
+  wrap.addEventListener("mouseenter", () => {
+    clearTimeout(hideTimer);
+  });
+  wrap.addEventListener("mouseleave", () => {
+    scheduleHide();
+  });
+
+  document.addEventListener(
+    "mouseover",
+    (e) => {
+      if (!enabled) return;
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      const video = target.tagName === "VIDEO" ? target : target.closest("video");
+      if (!video || dismissedFor.has(video)) return;
+      clearTimeout(hideTimer);
+      activeVideo = video;
+      positionOver(video);
+    },
+    true,
+  );
+
+  // Also detect pointer hovering over overlaid transparent controls on top of a video.
+  document.addEventListener(
+    "mousemove",
+    (e) => {
+      if (!enabled) return;
+      if (host.contains(e.target)) return;
+      const videos = document.querySelectorAll("video");
+      if (videos.length === 0) return;
+      for (const v of videos) {
+        if (dismissedFor.has(v)) continue;
+        const r = v.getBoundingClientRect();
+        if (
+          r.width >= 200 &&
+          r.height >= 120 &&
+          e.clientX >= r.left &&
+          e.clientX <= r.right &&
+          e.clientY >= r.top &&
+          e.clientY <= r.bottom
+        ) {
+          clearTimeout(hideTimer);
+          activeVideo = v;
+          positionOver(v);
+          return;
+        }
+      }
+      if (activeVideo && !dropdownOpen) scheduleHide();
+    },
+    { passive: true },
+  );
+
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (activeVideo) positionOver(activeVideo);
+    },
+    { passive: true },
+  );
+
+  window.addEventListener("resize", () => {
+    if (activeVideo) positionOver(activeVideo);
+  });
+})();

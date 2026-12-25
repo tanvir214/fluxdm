@@ -9,7 +9,7 @@
     <header class="header">
       <div class="brand">
         <span class="dot" id="statusDot"></span>
-        <span>FluxDM</span>
+        <span>FluxDM <span class="ver">v0.2.1</span></span>
       </div>
       <span class="status-label" id="statusLabel">Checking...</span>
     </header>
@@ -20,6 +20,11 @@
         <input type="checkbox" id="interceptToggle" />
       </label>
 
+      <label class="toggle-row">
+        <span>Floating video download button</span>
+        <input type="checkbox" id="videoBtnToggle" />
+      </label>
+
       <div class="field">
         <label for="tokenInput">Pairing Token</label>
         <div class="row">
@@ -27,12 +32,35 @@
           <button id="saveTokenBtn" class="btn-secondary">Save</button>
         </div>
       </div>
+
+      <details class="filters" id="filtersBox">
+        <summary>Interception Filters</summary>
+        <div class="filters-body">
+          <label class="toggle-row small">
+            <span>Only match listed extensions</span>
+            <input type="checkbox" id="extFilterToggle" />
+          </label>
+          <div class="field">
+            <label for="extInput">File Extensions (comma-separated)</label>
+            <textarea id="extInput" rows="2" placeholder="zip, rar, 7z, exe, mp4, pdf..."></textarea>
+          </div>
+          <div class="field">
+            <label for="excludeInput">Exclude Domains</label>
+            <input type="text" id="excludeInput" placeholder="localhost, 127.0.0.1" />
+          </div>
+          <div class="field">
+            <label for="minSizeInput">Minimum Size (KB, 0 = all)</label>
+            <input type="number" id="minSizeInput" min="0" step="10" />
+          </div>
+          <button id="saveFiltersBtn" class="btn-secondary full">Save Filters</button>
+        </div>
+      </details>
     </section>
 
     <section class="media-section">
-      <div class="section-head">Detected Streams & Media</div>
+      <div class="section-head">Detected Streams &amp; Media</div>
       <div id="mediaList" class="media-list">
-        <div class="empty">No streams detected on this tab yet. Play a video to sniff `.m3u8` / `.mp4` links.</div>
+        <div class="empty">No streams detected on this tab yet. Play a video to sniff .m3u8 / .mp4 links.</div>
       </div>
     </section>
 

@@ -1,15 +1,16 @@
 {
   "manifest_version": 3,
   "name": "FluxDM Integration",
-  "version": "0.2.0",
-  "description": "Send browser downloads and detected HLS (.m3u8) / video streams directly to FluxDM with cookies and headers.",
+  "version": "0.2.1",
+  "description": "Auto-grab downloads with file-type filters, right-click menu, and floating video download button for FluxDM.",
   "permissions": [
     "downloads",
     "webRequest",
     "cookies",
     "storage",
     "activeTab",
-    "tabs"
+    "tabs",
+    "contextMenus"
   ],
   "host_permissions": [
     "<all_urls>",
@@ -18,6 +19,14 @@
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
   "action": {
     "default_title": "FluxDM",
     "default_popup": "popup.html",

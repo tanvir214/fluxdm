@@ -1,3 +1,6 @@
+const DEFAULT_EXTENSIONS =
+  "zip, rar, 7z, tar, gz, bz2, xz, zst, iso, exe, msi, dmg, deb, rpm, apk, appimage, mp4, mkv, avi, mov, webm, m4v, mp3, flac, wav, aac, ogg, m4a, pdf, epub, doc, docx, xls, xlsx, ppt, pptx";
+
 function formatBytes(bytes) {
   if (!bytes || bytes <= 0) return "";
   const units = ["B", "KB", "MB", "GB"];
@@ -16,25 +19,59 @@ async function init() {
   const dot = document.getElementById("statusDot");
   const statusLabel = document.getElementById("statusLabel");
   const interceptToggle = document.getElementById("interceptToggle");
+  const videoBtnToggle = document.getElementById("videoBtnToggle");
   const tokenInput = document.getElementById("tokenInput");
   const saveTokenBtn = document.getElementById("saveTokenBtn");
+  const extFilterToggle = document.getElementById("extFilterToggle");
+  const extInput = document.getElementById("extInput");
+  const excludeInput = document.getElementById("excludeInput");
+  const minSizeInput = document.getElementById("minSizeInput");
+  const saveFiltersBtn = document.getElementById("saveFiltersBtn");
   const mediaList = document.getElementById("mediaList");
 
   const stored = await chrome.storage.local.get({
     token: "",
     interceptDownloads: false,
+    showVideoButton: true,
+    filterByExtension: true,
+    allowedExtensions: DEFAULT_EXTENSIONS,
+    excludedDomains: "localhost, 127.0.0.1",
+    minSizeKb: 0,
   });
+
   tokenInput.value = stored.token || "";
   interceptToggle.checked = Boolean(stored.interceptDownloads);
+  videoBtnToggle.checked = Boolean(stored.showVideoButton);
+  extFilterToggle.checked = Boolean(stored.filterByExtension);
+  extInput.value = stored.allowedExtensions;
+  excludeInput.value = stored.excludedDomains;
+  minSizeInput.value = String(stored.minSizeKb || 0);
 
   interceptToggle.addEventListener("change", async () => {
     await chrome.storage.local.set({ interceptDownloads: interceptToggle.checked });
     showFeedback(interceptToggle.checked ? "Download interception enabled" : "Interception paused");
   });
 
+  videoBtnToggle.addEventListener("change", async () => {
+    await chrome.storage.local.set({ showVideoButton: videoBtnToggle.checked });
+    showFeedback(
+      videoBtnToggle.checked ? "Floating video button enabled" : "Floating video button hidden",
+    );
+  });
+
   saveTokenBtn.addEventListener("click", async () => {
     await chrome.storage.local.set({ token: tokenInput.value.trim() });
     showFeedback("Pairing token saved");
+  });
+
+  saveFiltersBtn.addEventListener("click", async () => {
+    await chrome.storage.local.set({
+      filterByExtension: extFilterToggle.checked,
+      allowedExtensions: extInput.value.trim(),
+      excludedDomains: excludeInput.value.trim(),
+      minSizeKb: Math.max(0, parseInt(minSizeInput.value, 10) || 0),
+    });
+    showFeedback("Filters saved");
   });
 
   // Ping FluxDM localhost bridge.

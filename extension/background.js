@@ -1,10 +1,18 @@
+const DEFAULT_EXTENSIONS =
+  "zip, rar, 7z, tar, gz, bz2, xz, zst, iso, exe, msi, dmg, deb, rpm, apk, appimage, mp4, mkv, avi, mov, webm, m4v, mp3, flac, wav, aac, ogg, m4a, pdf, epub, doc, docx, xls, xlsx, ppt, pptx";
+
 const DEFAULT_CONFIG = {
   port: 47291,
   token: "",
   interceptDownloads: false,
+  showVideoButton: true,
+  filterByExtension: true,
+  allowedExtensions: DEFAULT_EXTENSIONS,
+  excludedDomains: "localhost, 127.0.0.1",
+  minSizeKb: 0,
 };
 
-const tabMedia = new Map(); // tabId -> Map<url, { url, fileName, isHls, contentType, size, tabUrl, detectedAt }>
+const tabMedia = new Map(); // tabId -> Map<url, MediaEntry>
 
 async function getConfig() {
   const stored = await chrome.storage.local.get(DEFAULT_CONFIG);
@@ -23,6 +31,76 @@ async function getCookieHeader(url) {
   } catch {
     return "";
   }
+}
+
+function parseList(raw) {
+  return String(raw || "")
+    .split(/[,\s]+/)
+    .map((s) => s.trim().toLowerCase().replace(/^\./, ""))
+    .filter(Boolean);
+}
+
+function getExtension(urlOrName) {
+  if (!urlOrName) return "";
+  try {
+    const clean = urlOrName.split("?")[0].split("#")[0];
+    const last = clean.split(/[\\/]/).pop() || "";
+    const dot = last.lastIndexOf(".");
+    if (dot <= 0 || dot === last.length - 1) return "";
+    return last.slice(dot + 1).toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function hostnameOf(rawUrl) {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function isDomainExcluded(url, referrer, excludedRaw) {
+  const excluded = parseList(excludedRaw);
+  if (excluded.length === 0) return false;
+  const hosts = [hostnameOf(url), hostnameOf(referrer)].filter(Boolean);
+  return hosts.some((h) => excluded.some((ex) => h === ex || h.endsWith(`.${ex}`)));
+}
+
+function shouldIntercept(downloadItem, config) {
+  const url = downloadItem.finalUrl || downloadItem.url;
+  if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) return false;
+  if (url.startsWith("blob:") || url.startsWith("data:")) return false;
+
+  if (isDomainExcluded(url, downloadItem.referrer || "", config.excludedDomains)) {
+    return false;
+  }
+
+  const minBytes = Math.max(0, Number(config.minSizeKb) || 0) * 1024;
+  if (minBytes > 0 && downloadItem.totalBytes > 0 && downloadItem.totalBytes < minBytes) {
+    return false;
+  }
+
+  if (config.filterByExtension) {
+    const allowed = new Set(parseList(config.allowedExtensions));
+    if (allowed.size > 0) {
+      const extFromFile = getExtension(downloadItem.filename || "");
+      const extFromUrl = getExtension(url);
+      const ext = extFromFile || extFromUrl;
+      if (!ext || !allowed.has(ext)) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+function isHlsUrl(rawUrl) {
+  if (!rawUrl) return false;
+  const clean = rawUrl.toLowerCase().split("?")[0];
+  return clean.endsWith(".m3u8") || clean.endsWith(".m3u");
 }
 
 function guessNameFromUrl(rawUrl, isHls) {
@@ -45,6 +123,74 @@ function updateBadge(tabId) {
   chrome.action.setBadgeText({ tabId, text: count > 0 ? String(count) : "" }).catch(() => {});
   chrome.action.setBadgeBackgroundColor({ tabId, color: "#0ea5e9" }).catch(() => {});
 }
+
+// Create right-click context menus cleanly on install / startup.
+function registerContextMenus() {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({
+      id: "fluxdm-download-target",
+      title: "Download with FluxDM",
+      contexts: ["link", "video", "audio", "image"],
+    });
+    chrome.contextMenus.create({
+      id: "fluxdm-download-page-media",
+      title: "Grab detected video stream with FluxDM",
+      contexts: ["page"],
+    });
+  });
+}
+
+chrome.runtime.onInstalled.addListener(registerContextMenus);
+chrome.runtime.onStartup.addListener(registerContextMenus);
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === "fluxdm-download-target") {
+    const targetUrl = info.linkUrl || info.srcUrl;
+    if (!targetUrl || (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://"))) {
+      return;
+    }
+    const isHls = isHlsUrl(targetUrl);
+    const cookies = await getCookieHeader(targetUrl);
+    let fileName = guessNameFromUrl(targetUrl, isHls);
+    if (isHls && tab?.title) {
+      const clean = tab.title.replace(/[<>:"/\\|?*]+/g, "_").trim().slice(0, 100);
+      if (clean) fileName = `${clean}.mp4`;
+    }
+    await sendToFluxDM({
+      url: targetUrl,
+      fileName,
+      referer: info.pageUrl || tab?.url || undefined,
+      userAgent: navigator.userAgent,
+      cookies: cookies || undefined,
+      isHls,
+      startImmediately: true,
+    });
+    return;
+  }
+
+  if (info.menuItemId === "fluxdm-download-page-media" && tab?.id >= 0) {
+    const map = tabMedia.get(tab.id);
+    if (!map || map.size === 0) return;
+    const list = Array.from(map.values()).reverse();
+    // Prefer HLS playlists first, else newest detected media.
+    const best = list.find((m) => m.isHls) || list[0];
+    const cookies = await getCookieHeader(best.url);
+    let fileName = best.fileName;
+    if (best.isHls && tab.title) {
+      const clean = tab.title.replace(/[<>:"/\\|?*]+/g, "_").trim().slice(0, 100);
+      if (clean) fileName = `${clean}.mp4`;
+    }
+    await sendToFluxDM({
+      url: best.url,
+      fileName,
+      referer: best.referer || tab.url || undefined,
+      userAgent: navigator.userAgent,
+      cookies: cookies || undefined,
+      isHls: Boolean(best.isHls),
+      startImmediately: true,
+    });
+  }
+});
 
 // Clear sniffed media when a tab navigates to a new top-level page.
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
@@ -76,6 +222,7 @@ chrome.webRequest.onResponseStarted.addListener(
     const urlLower = url.toLowerCase().split("?")[0];
     const isHls =
       urlLower.endsWith(".m3u8") ||
+      urlLower.endsWith(".m3u") ||
       contentType.includes("mpegurl") ||
       contentType.includes("x-mpegurl");
 
@@ -102,7 +249,6 @@ chrome.webRequest.onResponseStarted.addListener(
         referer: details.initiator || "",
         detectedAt: Date.now(),
       });
-      // Cap list per tab at 25 items.
       if (map.size > 25) {
         const firstKey = map.keys().next().value;
         map.delete(firstKey);
@@ -119,7 +265,7 @@ async function sendToFluxDM(payload) {
   if (!config.token) {
     return {
       ok: false,
-      error: "Missing pairing token. Copy it from FluxDM Settings and paste it in this popup.",
+      error: "Missing pairing token. Copy it from FluxDM Settings and paste it in the extension popup.",
     };
   }
   const endpoint = payload.isHls ? "/api/add-hls" : "/api/add";
@@ -142,15 +288,13 @@ async function sendToFluxDM(payload) {
   }
 }
 
-// Optional automatic download interception.
+// Optional automatic download interception with extension, domain, and size filters.
 chrome.downloads.onCreated.addListener(async (downloadItem) => {
   const config = await getConfig();
   if (!config.interceptDownloads || !config.token) return;
+  if (!shouldIntercept(downloadItem, config)) return;
 
   const url = downloadItem.finalUrl || downloadItem.url;
-  if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) return;
-  if (url.startsWith("blob:") || url.startsWith("data:")) return;
-
   const cookies = await getCookieHeader(url);
   const fileName = downloadItem.filename
     ? downloadItem.filename.split(/[\\/]/).pop()
@@ -162,6 +306,7 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
     referer: downloadItem.referrer || undefined,
     userAgent: navigator.userAgent,
     cookies: cookies || undefined,
+    isHls: isHlsUrl(url),
     startImmediately: true,
   });
 
@@ -171,30 +316,39 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
   }
 });
 
-// Messages from popup.
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+// Messages from popup and floating video content script.
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
+    const targetTabId = typeof msg.tabId === "number" ? msg.tabId : sender?.tab?.id;
+
     if (msg.type === "GET_MEDIA") {
-      const map = tabMedia.get(msg.tabId);
+      const map = targetTabId >= 0 ? tabMedia.get(targetTabId) : null;
       const list = map ? Array.from(map.values()).reverse() : [];
       sendResponse({ ok: true, items: list });
       return;
     }
 
     if (msg.type === "SEND_ITEM") {
-      const cookies = await getCookieHeader(msg.url);
-      let fileName = msg.fileName;
-      if (msg.tabTitle && msg.isHls) {
-        const cleanTitle = msg.tabTitle.replace(/[<>:"/\\|?*]+/g, "_").trim().slice(0, 100);
+      const url = msg.url;
+      if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+        sendResponse({ ok: false, error: "Invalid URL" });
+        return;
+      }
+      const isHls = Boolean(msg.isHls) || isHlsUrl(url);
+      const cookies = await getCookieHeader(url);
+      let fileName = msg.fileName || guessNameFromUrl(url, isHls);
+      const title = msg.tabTitle || sender?.tab?.title || "";
+      if (title && isHls) {
+        const cleanTitle = title.replace(/[<>:"/\\|?*]+/g, "_").trim().slice(0, 100);
         if (cleanTitle) fileName = `${cleanTitle}.mp4`;
       }
       const res = await sendToFluxDM({
-        url: msg.url,
+        url,
         fileName,
-        referer: msg.referer || msg.tabUrl || undefined,
+        referer: msg.referer || msg.tabUrl || sender?.tab?.url || undefined,
         userAgent: navigator.userAgent,
         cookies: cookies || undefined,
-        isHls: Boolean(msg.isHls),
+        isHls,
         startImmediately: true,
       });
       sendResponse(res);
