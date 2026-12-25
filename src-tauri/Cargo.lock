@@ -843,8 +843,9 @@ dependencies = [
 
 [[package]]
 name = "fluxdm"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
+ "bytes",
  "chrono",
  "dirs 5.0.1",
  "futures-util",

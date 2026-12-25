@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   Archive,
   CheckCircle2,
@@ -21,50 +22,71 @@ interface Props {
 }
 
 export function Sidebar({ downloads, activeFilter, onSelectFilter }: Props) {
-  const count = (fn: (d: DownloadItem) => boolean) => downloads.filter(fn).length;
+  const counts = useMemo(() => {
+    const c = {
+      all: downloads.length,
+      Compressed: 0,
+      Documents: 0,
+      Music: 0,
+      Programs: 0,
+      Video: 0,
+      Other: 0,
+      downloading: 0,
+      queued: 0,
+      paused: 0,
+      completed: 0,
+      failed: 0,
+    };
+    for (const d of downloads) {
+      if (d.category in c) c[d.category as keyof typeof c]++;
+      if (d.status === "downloading" || d.status === "probing") c.downloading++;
+      else if (d.status in c) c[d.status as keyof typeof c]++;
+    }
+    return c;
+  }, [downloads]);
 
   const categories: { key: FilterKey; label: string; icon: React.ReactNode; total: number }[] = [
     {
       key: "all",
       label: "All Downloads",
       icon: <Layers className="w-4 h-4" />,
-      total: downloads.length,
+      total: counts.all,
     },
     {
       key: "cat:Compressed",
       label: "Compressed",
       icon: <Archive className="w-4 h-4" />,
-      total: count((d) => d.category === "Compressed"),
+      total: counts.Compressed,
     },
     {
       key: "cat:Documents",
       label: "Documents",
       icon: <FileText className="w-4 h-4" />,
-      total: count((d) => d.category === "Documents"),
+      total: counts.Documents,
     },
     {
       key: "cat:Music",
       label: "Music",
       icon: <Music className="w-4 h-4" />,
-      total: count((d) => d.category === "Music"),
+      total: counts.Music,
     },
     {
       key: "cat:Programs",
       label: "Programs",
       icon: <Package className="w-4 h-4" />,
-      total: count((d) => d.category === "Programs"),
+      total: counts.Programs,
     },
     {
       key: "cat:Video",
       label: "Video",
       icon: <Film className="w-4 h-4" />,
-      total: count((d) => d.category === "Video"),
+      total: counts.Video,
     },
     {
       key: "cat:Other",
       label: "Other",
       icon: <FolderOpen className="w-4 h-4" />,
-      total: count((d) => d.category === "Other"),
+      total: counts.Other,
     },
   ];
 
@@ -73,31 +95,31 @@ export function Sidebar({ downloads, activeFilter, onSelectFilter }: Props) {
       key: "status:downloading",
       label: "Downloading",
       icon: <Download className="w-4 h-4 text-sky-400" />,
-      total: count((d) => d.status === "downloading" || d.status === "probing"),
+      total: counts.downloading,
     },
     {
       key: "status:queued",
       label: "Queued",
       icon: <Clock className="w-4 h-4 text-indigo-400" />,
-      total: count((d) => d.status === "queued"),
+      total: counts.queued,
     },
     {
       key: "status:paused",
       label: "Paused",
       icon: <PauseCircle className="w-4 h-4 text-amber-400" />,
-      total: count((d) => d.status === "paused"),
+      total: counts.paused,
     },
     {
       key: "status:completed",
       label: "Completed",
       icon: <CheckCircle2 className="w-4 h-4 text-emerald-400" />,
-      total: count((d) => d.status === "completed"),
+      total: counts.completed,
     },
     {
       key: "status:failed",
       label: "Failed",
       icon: <AlertCircle className="w-4 h-4 text-red-400" />,
-      total: count((d) => d.status === "failed"),
+      total: counts.failed,
     },
   ];
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive,
   File,
@@ -126,6 +126,197 @@ function statusBadge(status: DownloadStatus) {
     </span>
   );
 }
+
+interface RowProps {
+  d: DownloadItem;
+  selected: boolean;
+  showEta: boolean;
+  onSelect: (id: string) => void;
+  onPause: (id: string) => void;
+  onResume: (id: string) => void;
+  onDelete: (item: DownloadItem) => void;
+  onOpenFile: (path: string) => void;
+  onShowInFolder: (path: string) => void;
+}
+
+const DownloadRow = memo(function DownloadRow({
+  d,
+  selected,
+  showEta,
+  onSelect,
+  onPause,
+  onResume,
+  onDelete,
+  onOpenFile,
+  onShowInFolder,
+}: RowProps) {
+  const pct = formatPercent(d.downloadedBytes, d.totalSize);
+  const isActive = d.status === "downloading" || d.status === "probing";
+
+  return (
+    <tr
+      onClick={() => onSelect(d.id)}
+      onDoubleClick={() => {
+        if (d.status === "completed") onOpenFile(d.fullPath);
+      }}
+      className={`group h-9 transition-colors cursor-pointer ${
+        selected ? "bg-sky-500/12" : "hover:bg-[#141b28]"
+      }`}
+    >
+      {/* File Name */}
+      <td className="py-1 pl-3 pr-2 overflow-hidden border-r border-[#141b27]">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-5 h-5 shrink-0 rounded bg-[#161e2d] border border-[#232d40] flex items-center justify-center">
+            {categoryIcon(d.category)}
+          </div>
+          <div className="min-w-0 flex-1 flex items-center gap-1.5 overflow-hidden">
+            {d.isYtdlp && (
+              <span className="shrink-0 px-1 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[8.5px] font-bold leading-[14px]">
+                YT
+              </span>
+            )}
+            {d.isHls && (
+              <span className="shrink-0 px-1 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[8.5px] font-bold leading-[14px]">
+                HLS
+              </span>
+            )}
+            <span
+              className="font-medium text-slate-100 truncate min-w-0"
+              title={`${d.fileName}\n${d.url}`}
+            >
+              {d.fileName}
+            </span>
+            <span
+              className="hidden xl:inline shrink-0 text-[10px] text-slate-500 truncate max-w-[140px]"
+              title={d.url}
+            >
+              {extractHost(d.url)}
+            </span>
+          </div>
+        </div>
+      </td>
+
+      {/* Progress */}
+      <td className="py-1 px-2 overflow-hidden border-r border-[#141b27]">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex-1 min-w-0">
+            {d.totalSize && d.segments.length > 0 ? (
+              <SegmentVisualizer segments={d.segments} totalSize={d.totalSize} compact />
+            ) : (
+              <div className="w-full h-1.5 rounded-sm bg-[#1a2232] overflow-hidden border border-[#243045]">
+                {isActive && !d.totalSize ? (
+                  <div className="h-full w-full progress-indeterminate" />
+                ) : (
+                  <div
+                    style={{ width: `${d.status === "completed" ? 100 : pct}%` }}
+                    className={`h-full transition-[width] duration-200 ${
+                      d.status === "completed"
+                        ? "bg-emerald-500"
+                        : d.status === "failed"
+                          ? "bg-red-500"
+                          : "bg-sky-400"
+                    }`}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+          <span className="shrink-0 text-[10px] text-slate-400 tabular-nums w-9 text-right">
+            {d.status === "completed"
+              ? "100%"
+              : d.totalSize
+                ? `${pct.toFixed(0)}%`
+                : "—"}
+          </span>
+        </div>
+      </td>
+
+      {/* Size */}
+      <td className="py-1 px-2 text-slate-300 tabular-nums text-[11px] truncate border-r border-[#141b27]">
+        {d.totalSize ? (
+          <span title={`${formatBytes(d.downloadedBytes)} / ${formatBytes(d.totalSize)}`}>
+            {d.status === "completed"
+              ? formatBytes(d.totalSize)
+              : `${formatBytes(d.downloadedBytes)} / ${formatBytes(d.totalSize)}`}
+          </span>
+        ) : (
+          <span>{formatBytes(d.downloadedBytes)}</span>
+        )}
+      </td>
+
+      {/* Speed */}
+      <td className="py-1 px-2 text-slate-300 tabular-nums text-[11px] truncate border-r border-[#141b27]">
+        {isActive ? (
+          <span className="text-sky-300 font-medium">{formatSpeed(d.speed)}</span>
+        ) : (
+          <span className="text-slate-600">—</span>
+        )}
+      </td>
+
+      {/* ETA (hidden automatically on narrow windows) */}
+      {showEta && (
+        <td className="py-1 px-2 tabular-nums text-[11px] text-slate-400 truncate border-r border-[#141b27]">
+          {isActive ? formatEta(d.etaSeconds) : <span className="text-slate-600">—</span>}
+        </td>
+      )}
+
+      {/* Status */}
+      <td className="py-1 px-2 overflow-hidden border-r border-[#141b27]">
+        {statusBadge(d.status)}
+      </td>
+
+      {/* Actions */}
+      <td
+        className="py-1 pl-1 pr-2.5 text-right overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="inline-flex items-center justify-end gap-0.5 opacity-80 group-hover:opacity-100">
+          {d.status === "completed" ? (
+            <>
+              <button
+                onClick={() => onOpenFile(d.fullPath)}
+                title="Open file"
+                className="p-1 rounded hover:bg-[#222d42] text-emerald-400 cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => onShowInFolder(d.fullPath)}
+                title="Show in folder"
+                className="p-1 rounded hover:bg-[#222d42] text-slate-300 cursor-pointer"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+              </button>
+            </>
+          ) : isActive || d.status === "queued" ? (
+            <button
+              onClick={() => onPause(d.id)}
+              title="Pause"
+              className="p-1 rounded hover:bg-[#222d42] text-amber-400 cursor-pointer"
+            >
+              <Pause className="w-3.5 h-3.5" />
+            </button>
+          ) : (
+            <button
+              onClick={() => onResume(d.id)}
+              title="Resume"
+              className="p-1 rounded hover:bg-[#222d42] text-sky-400 cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            onClick={() => onDelete(d)}
+            title="Delete"
+            className="p-1 rounded hover:bg-red-500/15 text-slate-400 hover:text-red-400 cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </td>
+    </tr>
+  );
+});
 
 export function DownloadTable({
   downloads,
@@ -303,176 +494,20 @@ export function DownloadTable({
           </tr>
         </thead>
         <tbody className="divide-y divide-[#171f2e] text-[12px]">
-          {downloads.map((d) => {
-            const selected = d.id === selectedId;
-            const pct = formatPercent(d.downloadedBytes, d.totalSize);
-            const isActive = d.status === "downloading" || d.status === "probing";
-
-            return (
-              <tr
-                key={d.id}
-                onClick={() => onSelect(d.id)}
-                onDoubleClick={() => {
-                  if (d.status === "completed") onOpenFile(d.fullPath);
-                }}
-                className={`group h-9 transition-colors cursor-pointer ${
-                  selected ? "bg-sky-500/12" : "hover:bg-[#141b28]"
-                }`}
-              >
-                {/* File Name */}
-                <td className="py-1 pl-3 pr-2 overflow-hidden border-r border-[#141b27]">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-5 h-5 shrink-0 rounded bg-[#161e2d] border border-[#232d40] flex items-center justify-center">
-                      {categoryIcon(d.category)}
-                    </div>
-                    <div className="min-w-0 flex-1 flex items-center gap-1.5 overflow-hidden">
-                      {d.isYtdlp && (
-                        <span className="shrink-0 px-1 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30 text-[8.5px] font-bold leading-[14px]">
-                          YT
-                        </span>
-                      )}
-                      {d.isHls && (
-                        <span className="shrink-0 px-1 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[8.5px] font-bold leading-[14px]">
-                          HLS
-                        </span>
-                      )}
-                      <span
-                        className="font-medium text-slate-100 truncate min-w-0"
-                        title={`${d.fileName}\n${d.url}`}
-                      >
-                        {d.fileName}
-                      </span>
-                      <span
-                        className="hidden xl:inline shrink-0 text-[10px] text-slate-500 truncate max-w-[140px]"
-                        title={d.url}
-                      >
-                        {extractHost(d.url)}
-                      </span>
-                    </div>
-                  </div>
-                </td>
-
-                {/* Progress */}
-                <td className="py-1 px-2 overflow-hidden border-r border-[#141b27]">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <div className="flex-1 min-w-0">
-                      {d.totalSize && d.segments.length > 0 ? (
-                        <SegmentVisualizer segments={d.segments} totalSize={d.totalSize} compact />
-                      ) : (
-                        <div className="w-full h-1.5 rounded-sm bg-[#1a2232] overflow-hidden border border-[#243045]">
-                          {isActive && !d.totalSize ? (
-                            <div className="h-full w-full progress-indeterminate" />
-                          ) : (
-                            <div
-                              style={{ width: `${d.status === "completed" ? 100 : pct}%` }}
-                              className={`h-full transition-[width] duration-200 ${
-                                d.status === "completed"
-                                  ? "bg-emerald-500"
-                                  : d.status === "failed"
-                                    ? "bg-red-500"
-                                    : "bg-sky-400"
-                              }`}
-                            />
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    <span className="shrink-0 text-[10px] text-slate-400 tabular-nums w-9 text-right">
-                      {d.status === "completed"
-                        ? "100%"
-                        : d.totalSize
-                          ? `${pct.toFixed(0)}%`
-                          : "—"}
-                    </span>
-                  </div>
-                </td>
-
-                {/* Size */}
-                <td className="py-1 px-2 text-slate-300 tabular-nums text-[11px] truncate border-r border-[#141b27]">
-                  {d.totalSize ? (
-                    <span title={`${formatBytes(d.downloadedBytes)} / ${formatBytes(d.totalSize)}`}>
-                      {d.status === "completed"
-                        ? formatBytes(d.totalSize)
-                        : `${formatBytes(d.downloadedBytes)} / ${formatBytes(d.totalSize)}`}
-                    </span>
-                  ) : (
-                    <span>{formatBytes(d.downloadedBytes)}</span>
-                  )}
-                </td>
-
-                {/* Speed */}
-                <td className="py-1 px-2 text-slate-300 tabular-nums text-[11px] truncate border-r border-[#141b27]">
-                  {isActive ? (
-                    <span className="text-sky-300 font-medium">{formatSpeed(d.speed)}</span>
-                  ) : (
-                    <span className="text-slate-600">—</span>
-                  )}
-                </td>
-
-                {/* ETA (hidden automatically on narrow windows) */}
-                {showEta && (
-                  <td className="py-1 px-2 tabular-nums text-[11px] text-slate-400 truncate border-r border-[#141b27]">
-                    {isActive ? formatEta(d.etaSeconds) : <span className="text-slate-600">—</span>}
-                  </td>
-                )}
-
-                {/* Status */}
-                <td className="py-1 px-2 overflow-hidden border-r border-[#141b27]">
-                  {statusBadge(d.status)}
-                </td>
-
-                {/* Actions */}
-                <td
-                  className="py-1 pl-1 pr-2.5 text-right overflow-hidden"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="inline-flex items-center justify-end gap-0.5 opacity-80 group-hover:opacity-100">
-                    {d.status === "completed" ? (
-                      <>
-                        <button
-                          onClick={() => onOpenFile(d.fullPath)}
-                          title="Open file"
-                          className="p-1 rounded hover:bg-[#222d42] text-emerald-400 cursor-pointer"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => onShowInFolder(d.fullPath)}
-                          title="Show in folder"
-                          className="p-1 rounded hover:bg-[#222d42] text-slate-300 cursor-pointer"
-                        >
-                          <FolderOpen className="w-3.5 h-3.5" />
-                        </button>
-                      </>
-                    ) : isActive || d.status === "queued" ? (
-                      <button
-                        onClick={() => onPause(d.id)}
-                        title="Pause"
-                        className="p-1 rounded hover:bg-[#222d42] text-amber-400 cursor-pointer"
-                      >
-                        <Pause className="w-3.5 h-3.5" />
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => onResume(d.id)}
-                        title="Resume"
-                        className="p-1 rounded hover:bg-[#222d42] text-sky-400 cursor-pointer"
-                      >
-                        <Play className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                    <button
-                      onClick={() => onDelete(d)}
-                      title="Delete"
-                      className="p-1 rounded hover:bg-red-500/15 text-slate-400 hover:text-red-400 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
+          {downloads.map((d) => (
+            <DownloadRow
+              key={d.id}
+              d={d}
+              selected={d.id === selectedId}
+              showEta={showEta}
+              onSelect={onSelect}
+              onPause={onPause}
+              onResume={onResume}
+              onDelete={onDelete}
+              onOpenFile={onOpenFile}
+              onShowInFolder={onShowInFolder}
+            />
+          ))}
         </tbody>
       </table>
     </div>

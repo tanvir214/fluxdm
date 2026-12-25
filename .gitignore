@@ -2,7 +2,7 @@ node_modules/
 dist/
 app/
 installer/
-src-tauri/resources/
+src-tauri/resources/bin/*.exe
 src-tauri/target/
 *.fluxpart
 *.db

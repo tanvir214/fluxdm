@@ -41,6 +41,20 @@ pub async fn add_download(
 }
 
 #[tauri::command]
+pub async fn add_downloads_batch(
+    manager: State<'_, Arc<DownloadManager>>,
+    requests: Vec<AddDownloadRequest>,
+) -> Result<u32, String> {
+    let mut added = 0u32;
+    for req in requests {
+        if manager.add_download_fast(req).await.is_ok() {
+            added += 1;
+        }
+    }
+    Ok(added)
+}
+
+#[tauri::command]
 pub async fn pause_download(
     manager: State<'_, Arc<DownloadManager>>,
     id: String,

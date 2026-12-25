@@ -436,15 +436,20 @@
     true,
   );
 
-  // Also detect pointer hovering over overlaid transparent controls on top of a video.
+  // Throttled mousemove check using live HTMLCollection (near-zero CPU on pages without <video>).
+  let lastMouseCheck = 0;
   document.addEventListener(
     "mousemove",
     (e) => {
       if (!enabled) return;
+      const now = Date.now();
+      if (now - lastMouseCheck < 100) return;
+      lastMouseCheck = now;
       if (host.contains(e.target)) return;
-      const videos = document.querySelectorAll("video");
+      const videos = document.getElementsByTagName("video");
       if (videos.length === 0) return;
-      for (const v of videos) {
+      for (let i = 0; i < videos.length; i++) {
+        const v = videos[i];
         if (dismissedFor.has(v)) continue;
         const r = v.getBoundingClientRect();
         if (

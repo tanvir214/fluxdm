@@ -24,6 +24,9 @@ export const api = {
   addDownload: (request: AddDownloadRequest) =>
     invoke<DownloadItem>("add_download", { request }),
 
+  addDownloadsBatch: (requests: AddDownloadRequest[]) =>
+    invoke<number>("add_downloads_batch", { requests }),
+
   pauseDownload: (id: string) => invoke<void>("pause_download", { id }),
 
   resumeDownload: (id: string) => invoke<void>("resume_download", { id }),

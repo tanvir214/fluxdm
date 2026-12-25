@@ -33,6 +33,7 @@ pub fn run() {
             commands::list_downloads,
             commands::probe_download_url,
             commands::add_download,
+            commands::add_downloads_batch,
             commands::pause_download,
             commands::resume_download,
             commands::restart_download,

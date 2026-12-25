@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -8,10 +9,11 @@ struct Bucket {
 }
 
 /// Shared async token-bucket rate limiter.
-/// When `rate_bytes_per_sec == 0`, traffic is unlimited.
+/// Uses a lock-free atomic fast path when `rate_bytes_per_sec == 0` (unlimited).
 #[derive(Clone)]
 pub struct RateLimiter {
     inner: Arc<Mutex<Bucket>>,
+    fast_limit: Arc<AtomicU64>,
 }
 
 impl RateLimiter {
@@ -22,10 +24,12 @@ impl RateLimiter {
                 last_refill: Instant::now(),
                 rate_bytes_per_sec,
             })),
+            fast_limit: Arc::new(AtomicU64::new(rate_bytes_per_sec)),
         }
     }
 
     pub fn set_limit(&self, rate_bytes_per_sec: u64) {
+        self.fast_limit.store(rate_bytes_per_sec, Ordering::Relaxed);
         let mut b = self.inner.lock().unwrap();
         b.rate_bytes_per_sec = rate_bytes_per_sec;
         b.last_refill = Instant::now();
@@ -38,16 +42,17 @@ impl RateLimiter {
 
     #[allow(dead_code)]
     pub fn limit(&self) -> u64 {
-        self.inner.lock().unwrap().rate_bytes_per_sec
+        self.fast_limit.load(Ordering::Relaxed)
     }
 
     /// Acquires permission to consume `bytes` bytes.
-    /// Returns quickly if cancelled via `is_cancelled`.
+    /// Zero mutex locking when unlimited (`fast_limit == 0`).
+    #[inline]
     pub async fn acquire<F>(&self, bytes: usize, mut is_cancelled: F)
     where
         F: FnMut() -> bool,
     {
-        if bytes == 0 {
+        if bytes == 0 || self.fast_limit.load(Ordering::Relaxed) == 0 {
             return;
         }
         let mut remaining = bytes as f64;

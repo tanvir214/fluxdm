@@ -35,7 +35,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   defaultMaxConnections: 8,
   maxConcurrentDownloads: 3,
   speedLimitBytesPerSec: 0,
-  defaultUserAgent: "FluxDM/0.6",
+  defaultUserAgent: "FluxDM/0.8",
   autoStartQueued: true,
   browserBridgeEnabled: true,
   browserBridgePort: 47291,
@@ -207,6 +207,24 @@ export default function App() {
     showToast(`Added ${created.fileName}`);
   };
 
+  const handlePauseRow = useCallback(
+    (id: string) => void api.pauseDownload(id).catch((e) => showToast(String(e))),
+    [showToast],
+  );
+  const handleResumeRow = useCallback(
+    (id: string) => void api.resumeDownload(id).catch((e) => showToast(String(e))),
+    [showToast],
+  );
+  const handleOpenFileRow = useCallback(
+    (p: string) => void api.openFile(p).catch((e) => showToast(String(e))),
+    [showToast],
+  );
+  const handleShowFolderRow = useCallback(
+    (p: string) => void api.showInFolder(p).catch((e) => showToast(String(e))),
+    [showToast],
+  );
+  const handleOpenAdd = useCallback(() => setShowAddModal(true), []);
+
   const handleSaveSettings = async (next: AppSettings) => {
     const saved = await api.updateSettings(next);
     setSettings(saved);
@@ -332,12 +350,12 @@ export default function App() {
             downloads={filteredDownloads}
             selectedId={selectedId}
             onSelect={setSelectedId}
-            onPause={(id) => void api.pauseDownload(id).catch((e) => showToast(String(e)))}
-            onResume={(id) => void api.resumeDownload(id).catch((e) => showToast(String(e)))}
-            onDelete={(item) => setDeleteTarget(item)}
-            onOpenFile={(p) => void api.openFile(p).catch((e) => showToast(String(e)))}
-            onShowInFolder={(p) => void api.showInFolder(p).catch((e) => showToast(String(e)))}
-            onOpenAdd={() => setShowAddModal(true)}
+            onPause={handlePauseRow}
+            onResume={handleResumeRow}
+            onDelete={setDeleteTarget}
+            onOpenFile={handleOpenFileRow}
+            onShowInFolder={handleShowFolderRow}
+            onOpenAdd={handleOpenAdd}
           />
 
           {selectedItem && (
@@ -384,7 +402,7 @@ export default function App() {
             className="inline-flex items-center gap-1 hover:text-sky-300 cursor-pointer"
             title="About FluxDM"
           >
-            <span>v0.7.0</span>
+            <span>v0.8.0</span>
           </button>
         </div>
 
@@ -415,11 +433,9 @@ export default function App() {
           payload={batchPayload}
           onClose={() => setBatchPayload(null)}
           onStartBatch={async (requests) => {
-            for (const req of requests) {
-              await api.addDownload(req);
-            }
+            const added = await api.addDownloadsBatch(requests);
             await refreshList();
-            showToast(`Added ${requests.length} download(s)`);
+            showToast(`Added ${added} download(s)`);
           }}
         />
       )}

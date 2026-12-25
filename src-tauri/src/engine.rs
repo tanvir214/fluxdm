@@ -4,6 +4,7 @@ use crate::models::{
     ProbeResult, SegmentRecord, SegmentState,
 };
 use crate::throttle::RateLimiter;
+use bytes::Bytes;
 use futures_util::StreamExt;
 use reqwest::header::{
     HeaderMap, HeaderValue, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
@@ -325,7 +326,7 @@ pub async fn probe_url(
 }
 
 enum WriteCmd {
-    Write { offset: u64, data: Vec<u8> },
+    Write { offset: u64, data: Bytes },
     Flush(oneshot::Sender<Result<(), String>>),
     Shutdown,
 }
@@ -364,16 +365,27 @@ impl DiskWriterHandle {
         let join = std::thread::Builder::new()
             .name("fluxdm-disk-writer".to_string())
             .spawn(move || {
+                // Track cursor position to skip redundant seek() syscalls on sequential writes.
+                let mut cursor_pos: Option<u64> = None;
                 while let Some(cmd) = rx.blocking_recv() {
                     match cmd {
                         WriteCmd::Write { offset, data } => {
-                            if let Err(e) = file
-                                .seek(SeekFrom::Start(offset))
-                                .and_then(|_| file.write_all(&data))
-                            {
-                                let mut slot = err_thread.lock().unwrap();
-                                if slot.is_none() {
-                                    *slot = Some(format!("disk write error: {}", e));
+                            let res = if cursor_pos == Some(offset) {
+                                file.write_all(&data)
+                            } else {
+                                file.seek(SeekFrom::Start(offset))
+                                    .and_then(|_| file.write_all(&data))
+                            };
+                            match res {
+                                Ok(()) => {
+                                    cursor_pos = Some(offset + data.len() as u64);
+                                }
+                                Err(e) => {
+                                    cursor_pos = None;
+                                    let mut slot = err_thread.lock().unwrap();
+                                    if slot.is_none() {
+                                        *slot = Some(format!("disk write error: {}", e));
+                                    }
                                 }
                             }
                         }
@@ -1051,7 +1063,12 @@ pub async fn run_download(mut item: DownloadItem, ctx: RunContext) -> EngineOutc
                         };
 
                         if take > 0 {
-                            let data = chunk[..take].to_vec();
+                            // Zero-copy slice (refcount bump only, no heap allocation per chunk!).
+                            let data = if take == chunk.len() {
+                                chunk
+                            } else {
+                                chunk.slice(..take)
+                            };
                             let c_rx = cancel_rx.clone();
                             rate_limiter.acquire(take, || *c_rx.borrow()).await;
                             if write_tx.send(WriteCmd::Write { offset, data }).await.is_err() {
@@ -1324,7 +1341,7 @@ async fn run_single_stream(item: DownloadItem, ctx: RunContext) -> EngineOutcome
             .tx
             .send(WriteCmd::Write {
                 offset: downloaded,
-                data: chunk.to_vec(),
+                data: chunk,
             })
             .await
             .is_err()
