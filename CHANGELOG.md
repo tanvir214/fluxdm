@@ -1,0 +1,46 @@
+# Changelog
+
+## v0.8.0 — 2026-12-25
+- **Performance:** Zero-copy `bytes::Bytes` disk writer pipeline (eliminates per-chunk heap copies).
+- **Performance:** Sequential seek-elision in the dedicated disk writer thread.
+- **Performance:** Lock-free atomic fast path in the rate limiter when speed is unlimited.
+- **Performance:** SQLite in-memory temp store and 4 MB cache cap.
+- **Performance:** Instant `add_downloads_batch` enqueue command for selected links.
+- **UI:** Memoized table rows (`React.memo`), stable callbacks, and memoized sidebar counts.
+- **Extension:** Throttled `mousemove` handler using live `getElementsByTagName("video")`.
+
+## v0.7.0 — 2026-12-25
+- **Installer:** Added Windows NSIS setup installer (`FluxDM_0.7.0_x64-setup.exe`) bundling FFmpeg and standalone `yt-dlp.exe`.
+- **Engine:** Auto-detects bundled `resources\bin\ffmpeg.exe` and `yt-dlp.exe` next to the executable.
+- **UI:** Balanced `Speed` column width and styling to match `Size`.
+
+## v0.6.2 — 2026-12-25
+- **UI:** Compact IDM-style `36px` download rows with subtle dividers.
+- **UI:** Draggable resizable columns persisted to `localStorage` (double-click divider to reset).
+- **UI:** Responsive percentage column weights across narrow, laptop, and desktop windows.
+
+## v0.6.1 — 2026-12-25
+- **UI:** Added **About FluxDM** modal (created by Tanvir) accessible from the toolbar info icon and status bar version button.
+
+## v0.6.0 — 2026-12-25
+- **Fix:** Windows **Show in Folder** now quotes only the path for `explorer.exe /select,"..."` and finds merged `yt-dlp` sibling outputs.
+- **Feature:** Right-click **Download selected links with FluxDM** & **Download all links on page with FluxDM** with the new **BatchDownloadModal**.
+- **Feature:** Cached `POST /api/probe` bridge endpoint enabling an **IDM-style YouTube quality & size dropdown** directly on the video player.
+
+## v0.5.0 — 2026-12-25
+- **Feature:** Integrated `yt-dlp` for YouTube, Shorts, Vimeo, TikTok, X/Twitter, Instagram, Facebook, Twitch, Reddit, Dailymotion, and Bilibili with live progress, speed, ETA, pause/resume, and quality picker (including MP3 audio-only).
+- **UI:** Removed Custom Headers from the Add Download modal (browser headers remain preserved silently).
+
+## v0.4.0 — 2026-12-25
+- **Feature:** IDM-style **Download File Info** confirmation popup when grabbing links from the browser (with confirm queue and window focus).
+
+## v0.3.0 — 2026-12-25
+- **Feature:** Automatic extension pairing (`POST /api/pair`, restricted to browser extension origins).
+- **Fix:** Fast bridge enqueue + `onDeterminingFilename` immediate pause/cancel prevents duplicate browser downloads.
+- **Fix:** Fixed table overflow/lag on long filenames with `table-fixed`, truncation tooltips, and filename length capping.
+
+## v0.2.1 — 2026-12-25
+- **Extension:** Right-click context menus, floating Shadow DOM video download button, and file-extension / domain / min-size interception filters.
+
+## v0.2.0 — 2026-12-25
+- Initial core release: dynamic multi-segment HTTP engine, SQLite crash-safe pause/resume, global speed limiter, queue manager, HLS (`.m3u8`) downloader with FFmpeg muxing, localhost browser bridge, and Manifest V3 extension.
