@@ -28,12 +28,30 @@ pub fn looks_like_hls(url: &str, content_type: Option<&str>) -> bool {
     false
 }
 
-pub fn resolve_ffmpeg(configured: &str) -> Option<String> {
-    let candidates: Vec<String> = if !configured.trim().is_empty() {
-        vec![configured.trim().to_string(), "ffmpeg".to_string()]
+fn bundled_binary_candidates(name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let exe_name = if cfg!(target_os = "windows") {
+        format!("{}.exe", name)
     } else {
-        vec!["ffmpeg".to_string()]
+        name.to_string()
     };
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(dir) = exe_path.parent() {
+            out.push(dir.join("resources").join("bin").join(&exe_name).to_string_lossy().to_string());
+            out.push(dir.join("bin").join(&exe_name).to_string_lossy().to_string());
+            out.push(dir.join(&exe_name).to_string_lossy().to_string());
+        }
+    }
+    out
+}
+
+pub fn resolve_ffmpeg(configured: &str) -> Option<String> {
+    let mut candidates: Vec<String> = Vec::new();
+    if !configured.trim().is_empty() {
+        candidates.push(configured.trim().to_string());
+    }
+    candidates.extend(bundled_binary_candidates("ffmpeg"));
+    candidates.push("ffmpeg".to_string());
 
     for cand in candidates {
         let mut cmd = std::process::Command::new(&cand);

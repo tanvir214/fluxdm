@@ -1,6 +1,8 @@
 node_modules/
 dist/
 app/
+installer/
+src-tauri/resources/
 src-tauri/target/
 *.fluxpart
 *.db

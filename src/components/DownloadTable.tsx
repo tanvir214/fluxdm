@@ -48,20 +48,20 @@ const COLUMNS: ColDef[] = [
   { key: "actions", label: "Actions", align: "right", minPct: 7 },
 ];
 
-const STORAGE_KEY = "fluxdm_col_weights_v1";
+const STORAGE_KEY = "fluxdm_col_weights_v2";
 
 /** Default column percentage weights tuned responsively per container width. */
 function defaultWeightsForWidth(width: number): Record<ColKey, number> {
   if (width > 0 && width < 760) {
     // Narrow window / compact laptop split
-    return { name: 36, progress: 18, size: 14, speed: 11, eta: 0, status: 11, actions: 10 };
+    return { name: 32, progress: 16, size: 15, speed: 15, eta: 0, status: 12, actions: 10 };
   }
   if (width >= 1200) {
     // Wide desktop monitor
-    return { name: 42, progress: 17, size: 12, speed: 8, eta: 6, status: 8, actions: 7 };
+    return { name: 38, progress: 16, size: 12, speed: 12, eta: 6, status: 8, actions: 8 };
   }
   // Standard laptop width
-  return { name: 36, progress: 17, size: 13, speed: 9, eta: 7, status: 9, actions: 9 };
+  return { name: 32, progress: 16, size: 13, speed: 13, eta: 7, status: 10, actions: 9 };
 }
 
 function loadSavedWeights(): Record<ColKey, number> | null {
@@ -70,12 +70,12 @@ function loadSavedWeights(): Record<ColKey, number> | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<Record<ColKey, number>>;
     const out: Record<ColKey, number> = {
-      name: 36,
-      progress: 17,
+      name: 32,
+      progress: 16,
       size: 13,
-      speed: 9,
+      speed: 13,
       eta: 7,
-      status: 9,
+      status: 10,
       actions: 9,
     };
     let sum = 0;
@@ -401,8 +401,12 @@ export function DownloadTable({
                 </td>
 
                 {/* Speed */}
-                <td className="py-1 px-2 tabular-nums text-[11px] text-sky-300 font-medium truncate border-r border-[#141b27]">
-                  {isActive ? formatSpeed(d.speed) : <span className="text-slate-600">—</span>}
+                <td className="py-1 px-2 text-slate-300 tabular-nums text-[11px] truncate border-r border-[#141b27]">
+                  {isActive ? (
+                    <span className="text-sky-300 font-medium">{formatSpeed(d.speed)}</span>
+                  ) : (
+                    <span className="text-slate-600">—</span>
+                  )}
                 </td>
 
                 {/* ETA (hidden automatically on narrow windows) */}

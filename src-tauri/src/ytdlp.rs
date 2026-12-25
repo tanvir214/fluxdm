@@ -37,21 +37,40 @@ pub fn looks_like_ytdlp_url(url: &str) -> bool {
     hosts.iter().any(|h| low.contains(h))
 }
 
-pub fn resolve_ytdlp() -> Option<String> {
-    let mut cmd = std::process::Command::new("yt-dlp");
-    cmd.arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    if cmd.status().map(|s| s.success()).unwrap_or(false) {
-        Some("yt-dlp".to_string())
+fn bundled_ytdlp_candidates() -> Vec<String> {
+    let mut out = Vec::new();
+    let exe_name = if cfg!(target_os = "windows") {
+        "yt-dlp.exe"
     } else {
-        None
+        "yt-dlp"
+    };
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(dir) = exe_path.parent() {
+            out.push(dir.join("resources").join("bin").join(exe_name).to_string_lossy().to_string());
+            out.push(dir.join("bin").join(exe_name).to_string_lossy().to_string());
+            out.push(dir.join(exe_name).to_string_lossy().to_string());
+        }
     }
+    out.push("yt-dlp".to_string());
+    out
+}
+
+pub fn resolve_ytdlp() -> Option<String> {
+    for cand in bundled_ytdlp_candidates() {
+        let mut cmd = std::process::Command::new(&cand);
+        cmd.arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        if cmd.status().map(|s| s.success()).unwrap_or(false) {
+            return Some(cand);
+        }
+    }
+    None
 }
 
 fn default_quality_options() -> Vec<HlsVariant> {
@@ -222,11 +241,11 @@ fn build_quality_options_from_json(json: &serde_json::Value) -> Vec<HlsVariant> 
 }
 
 pub async fn probe_ytdlp(url: &str) -> Result<ProbeResult, String> {
-    if resolve_ytdlp().is_none() {
-        return Err("yt-dlp was not found in PATH. Install yt-dlp to download YouTube and video site links.".to_string());
-    }
+    let Some(ytdlp_bin) = resolve_ytdlp() else {
+        return Err("yt-dlp was not found in PATH or bundled tools. Reinstall FluxDM or install yt-dlp.".to_string());
+    };
 
-    let mut cmd = Command::new("yt-dlp");
+    let mut cmd = Command::new(&ytdlp_bin);
     cmd.args(["--no-playlist", "--no-warnings", "-J", url])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -353,13 +372,13 @@ pub async fn run_ytdlp_download(
         .db
         .update_status(&item.id, DownloadStatus::Probing, None);
 
-    if resolve_ytdlp().is_none() {
-        let msg = "yt-dlp was not found in PATH. Install yt-dlp to download from YouTube and video sites.".to_string();
+    let Some(ytdlp_bin) = resolve_ytdlp() else {
+        let msg = "yt-dlp was not found in PATH or bundled tools. Reinstall FluxDM or install yt-dlp.".to_string();
         let _ = ctx
             .db
             .update_status(&item.id, DownloadStatus::Failed, Some(&msg));
         return EngineOutcome::Failed { message: msg };
-    }
+    };
 
     let format_spec = item
         .ytdlp_format
@@ -382,7 +401,7 @@ pub async fn run_ytdlp_download(
         .to_string_lossy()
         .to_string();
 
-    let mut cmd = Command::new("yt-dlp");
+    let mut cmd = Command::new(&ytdlp_bin);
     cmd.args(["--newline", "--no-playlist", "--no-warnings", "--continue"]);
 
     if audio_only {
@@ -391,8 +410,15 @@ pub async fn run_ytdlp_download(
         cmd.args(["-f", &format_spec, "--merge-output-format", "mp4"]);
     }
 
-    if !ffmpeg_path.trim().is_empty() {
-        cmd.args(["--ffmpeg-location", ffmpeg_path.trim()]);
+    // Always prefer configured or bundled FFmpeg so merging works with zero system PATH setup!
+    if let Some(ff) = crate::hls::resolve_ffmpeg(&ffmpeg_path) {
+        if ff != "ffmpeg" {
+            let ff_loc = Path::new(&ff)
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or(ff);
+            cmd.args(["--ffmpeg-location", &ff_loc]);
+        }
     }
     if speed_limit_bps > 0 {
         let kbps = (speed_limit_bps / 1024).max(16);
