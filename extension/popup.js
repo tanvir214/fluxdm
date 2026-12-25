@@ -1,6 +1,8 @@
 const DEFAULT_EXTENSIONS =
   "zip, rar, 7z, tar, gz, bz2, xz, zst, iso, exe, msi, dmg, deb, rpm, apk, appimage, mp4, mkv, avi, mov, webm, m4v, mp3, flac, wav, aac, ogg, m4a, pdf, epub, doc, docx, xls, xlsx, ppt, pptx";
 
+const DEFAULT_EXCLUDED = "localhost, 127.0.0.1";
+
 function formatBytes(bytes) {
   if (!bytes || bytes <= 0) return "";
   const units = ["B", "KB", "MB", "GB"];
@@ -8,16 +10,44 @@ function formatBytes(bytes) {
   return `${(bytes / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
 }
 
+let toastTimer = null;
 function showFeedback(text, isError = false) {
   const el = document.getElementById("feedback");
   el.textContent = text;
   el.className = `feedback${isError ? " error" : ""}`;
-  setTimeout(() => el.classList.add("hidden"), 3500);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 3000);
+}
+
+function isVideoSite(rawUrl) {
+  const low = String(rawUrl || "").toLowerCase();
+  return [
+    "youtube.com/watch",
+    "youtube.com/shorts/",
+    "youtube.com/live/",
+    "music.youtube.com/watch",
+    "youtu.be/",
+    "vimeo.com/",
+    "tiktok.com/",
+    "twitter.com/",
+    "x.com/",
+    "instagram.com/reel",
+    "instagram.com/p/",
+    "facebook.com/watch",
+    "facebook.com/reel",
+    "fb.watch/",
+    "twitch.tv/",
+    "dailymotion.com/video",
+    "bilibili.com/video",
+    "reddit.com/r/",
+  ].some((p) => low.includes(p));
 }
 
 async function init() {
+  const pill = document.getElementById("statusPill");
   const dot = document.getElementById("statusDot");
   const statusLabel = document.getElementById("statusLabel");
+  const pairDot = document.getElementById("pairDot");
   const pairText = document.getElementById("pairText");
   const repairBtn = document.getElementById("repairBtn");
   const interceptToggle = document.getElementById("interceptToggle");
@@ -28,7 +58,9 @@ async function init() {
   const excludeInput = document.getElementById("excludeInput");
   const minSizeInput = document.getElementById("minSizeInput");
   const saveFiltersBtn = document.getElementById("saveFiltersBtn");
+  const resetFiltersBtn = document.getElementById("resetFiltersBtn");
   const mediaList = document.getElementById("mediaList");
+  const mediaCount = document.getElementById("mediaCount");
 
   const stored = await chrome.storage.local.get({
     interceptDownloads: true,
@@ -36,7 +68,7 @@ async function init() {
     showVideoButton: true,
     filterByExtension: true,
     allowedExtensions: DEFAULT_EXTENSIONS,
-    excludedDomains: "localhost, 127.0.0.1",
+    excludedDomains: DEFAULT_EXCLUDED,
     minSizeKb: 0,
   });
 
@@ -69,12 +101,15 @@ async function init() {
 
   repairBtn.addEventListener("click", () => {
     pairText.textContent = "Pairing...";
+    pairDot.className = "pair-dot";
     chrome.runtime.sendMessage({ type: "REPAIR" }, (res) => {
       if (res && res.ok) {
-        pairText.textContent = "Auto-paired ✓";
+        pairText.textContent = "Auto-paired with desktop app";
+        pairDot.className = "pair-dot ok";
         showFeedback("Re-paired with FluxDM");
       } else {
-        pairText.textContent = "Open FluxDM to pair";
+        pairText.textContent = "Open FluxDM to auto-pair";
+        pairDot.className = "pair-dot warn";
         showFeedback("Could not reach FluxDM", true);
       }
     });
@@ -90,15 +125,35 @@ async function init() {
     showFeedback("Filters saved");
   });
 
-  // Ping and auto-pair with FluxDM automatically.
+  resetFiltersBtn.addEventListener("click", async () => {
+    extFilterToggle.checked = true;
+    extInput.value = DEFAULT_EXTENSIONS;
+    excludeInput.value = DEFAULT_EXCLUDED;
+    minSizeInput.value = "0";
+    await chrome.storage.local.set({
+      filterByExtension: true,
+      allowedExtensions: DEFAULT_EXTENSIONS,
+      excludedDomains: DEFAULT_EXCLUDED,
+      minSizeKb: 0,
+    });
+    showFeedback("Filters reset to defaults");
+  });
+
+  // Ping and auto-pair with FluxDM desktop app.
   chrome.runtime.sendMessage({ type: "PING_AND_PAIR" }, (res) => {
     if (res && res.ok) {
+      pill.className = "status-pill online";
       dot.className = "dot online";
-      statusLabel.textContent = `Connected (v${res.version || "0.3"})`;
-      pairText.textContent = res.paired ? "Auto-paired ✓" : "Connected (pair failed)";
+      statusLabel.textContent = "Connected";
+      pairDot.className = res.paired ? "pair-dot ok" : "pair-dot warn";
+      pairText.textContent = res.paired
+        ? `Paired · Desktop v${res.version || "0.8"}`
+        : "Connected (pairing failed)";
     } else {
+      pill.className = "status-pill offline";
       dot.className = "dot offline";
-      statusLabel.textContent = "FluxDM Offline";
+      statusLabel.textContent = "Offline";
+      pairDot.className = "pair-dot warn";
       pairText.textContent = "Start FluxDM to auto-pair";
     }
   });
@@ -106,30 +161,6 @@ async function init() {
   // Load detected media for current active tab.
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab) return;
-
-  function isVideoSite(rawUrl) {
-    const low = String(rawUrl || "").toLowerCase();
-    return [
-      "youtube.com/watch",
-      "youtube.com/shorts/",
-      "youtube.com/live/",
-      "music.youtube.com/watch",
-      "youtu.be/",
-      "vimeo.com/",
-      "tiktok.com/",
-      "twitter.com/",
-      "x.com/",
-      "instagram.com/reel",
-      "instagram.com/p/",
-      "facebook.com/watch",
-      "facebook.com/reel",
-      "fb.watch/",
-      "twitch.tv/",
-      "dailymotion.com/video",
-      "bilibili.com/video",
-      "reddit.com/r/",
-    ].some((p) => low.includes(p));
-  }
 
   chrome.runtime.sendMessage({ type: "GET_MEDIA", tabId: tab.id }, (res) => {
     const items = [];
@@ -144,7 +175,7 @@ async function init() {
         fileName: `${cleanTitle || "video"}.mp4`,
         isHls: false,
         isYtdlp: true,
-        contentType: "YouTube / yt-dlp",
+        contentType: "Video site · MP4 / MP3",
         size: null,
         referer: tab.url,
       });
@@ -153,7 +184,11 @@ async function init() {
       for (const it of res.items) items.push(it);
     }
     if (items.length === 0) return;
+
+    mediaCount.textContent = String(items.length);
+    mediaCount.classList.remove("hidden");
     mediaList.innerHTML = "";
+
     for (const item of items) {
       const card = document.createElement("div");
       card.className = "media-item";
@@ -168,19 +203,24 @@ async function init() {
 
       const sub = document.createElement("div");
       sub.className = "media-sub";
+
+      const badge = document.createElement("span");
       if (item.isYtdlp) {
-        const badge = document.createElement("span");
-        badge.className = "badge-hls";
-        badge.textContent = "YT-DLP";
-        sub.appendChild(badge);
+        badge.className = "badge badge-yt";
+        badge.textContent = "YT";
       } else if (item.isHls) {
-        const badge = document.createElement("span");
-        badge.className = "badge-hls";
+        badge.className = "badge badge-hls";
         badge.textContent = "HLS";
-        sub.appendChild(badge);
+      } else {
+        badge.className = "badge badge-media";
+        badge.textContent = "MEDIA";
       }
+      sub.appendChild(badge);
+
       const infoText = [item.contentType || "", formatBytes(item.size)].filter(Boolean).join(" · ");
-      sub.appendChild(document.createTextNode(infoText || "stream"));
+      const infoSpan = document.createElement("span");
+      infoSpan.textContent = infoText || "stream";
+      sub.appendChild(infoSpan);
 
       meta.appendChild(name);
       meta.appendChild(sub);
@@ -204,8 +244,9 @@ async function init() {
           },
           (sendRes) => {
             if (sendRes && sendRes.ok) {
-              btn.textContent = "Sent!";
-              showFeedback(`Added to FluxDM: ${sendRes.data?.fileName || item.fileName}`);
+              btn.textContent = "Sent ✓";
+              btn.classList.add("sent");
+              showFeedback(`Sent to FluxDM: ${sendRes.data?.fileName || item.fileName}`);
             } else {
               btn.disabled = false;
               btn.textContent = "Download";

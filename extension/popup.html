@@ -8,65 +8,124 @@
   <body>
     <header class="header">
       <div class="brand">
-        <span class="dot" id="statusDot"></span>
-        <span>FluxDM <span class="ver">v0.8.0</span></span>
+        <div class="logo">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M13 2 4 14h7l-1 8 10-12h-7l1-8Z" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">FluxDM</span>
+          <span class="ver">v0.8.1</span>
+        </div>
       </div>
-      <span class="status-label" id="statusLabel">Connecting...</span>
+      <div class="status-pill" id="statusPill">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusLabel">Connecting</span>
+      </div>
     </header>
 
     <section class="card">
-      <label class="toggle-row">
-        <span>Auto-grab browser downloads</span>
-        <input type="checkbox" id="interceptToggle" />
-      </label>
+      <div class="toggle-list">
+        <label class="toggle-row">
+          <span class="toggle-meta">
+            <span class="toggle-title">Auto-grab downloads</span>
+            <span class="toggle-sub">Intercept browser links automatically</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="interceptToggle" />
+            <span class="slider"></span>
+          </span>
+        </label>
 
-      <label class="toggle-row">
-        <span>Ask before downloading (confirm popup)</span>
-        <input type="checkbox" id="confirmToggle" />
-      </label>
+        <label class="toggle-row">
+          <span class="toggle-meta">
+            <span class="toggle-title">Confirm before downloading</span>
+            <span class="toggle-sub">Show Download File Info popup</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="confirmToggle" />
+            <span class="slider"></span>
+          </span>
+        </label>
 
-      <label class="toggle-row">
-        <span>Floating video download button</span>
-        <input type="checkbox" id="videoBtnToggle" />
-      </label>
+        <label class="toggle-row">
+          <span class="toggle-meta">
+            <span class="toggle-title">Floating video button</span>
+            <span class="toggle-sub">Hover button on web video players</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="videoBtnToggle" />
+            <span class="slider"></span>
+          </span>
+        </label>
+      </div>
 
       <div class="pair-row" id="pairStatus">
-        <span id="pairText">Auto-pairing with FluxDM...</span>
-        <button id="repairBtn" class="btn-secondary">Re-pair</button>
+        <span class="pair-indicator">
+          <span class="pair-dot" id="pairDot"></span>
+          <span id="pairText">Auto-pairing with FluxDM...</span>
+        </span>
+        <button id="repairBtn" class="btn-ghost" title="Re-pair with FluxDM">Re-pair</button>
       </div>
 
       <details class="filters" id="filtersBox">
-        <summary>Interception Filters</summary>
+        <summary>
+          <span>Interception Filters</span>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </summary>
         <div class="filters-body">
-          <label class="toggle-row small">
+          <label class="toggle-row compact">
             <span>Only match listed extensions</span>
-            <input type="checkbox" id="extFilterToggle" />
+            <span class="switch sm">
+              <input type="checkbox" id="extFilterToggle" />
+              <span class="slider"></span>
+            </span>
           </label>
           <div class="field">
-            <label for="extInput">File Extensions (comma-separated)</label>
+            <label for="extInput">File extensions</label>
             <textarea id="extInput" rows="2" placeholder="zip, rar, 7z, exe, mp4, pdf..."></textarea>
           </div>
           <div class="field">
-            <label for="excludeInput">Exclude Domains</label>
+            <label for="excludeInput">Exclude domains</label>
             <input type="text" id="excludeInput" placeholder="localhost, 127.0.0.1" />
           </div>
           <div class="field">
-            <label for="minSizeInput">Minimum Size (KB, 0 = all)</label>
+            <label for="minSizeInput">Minimum size (KB, 0 = all)</label>
             <input type="number" id="minSizeInput" min="0" step="10" />
           </div>
-          <button id="saveFiltersBtn" class="btn-secondary full">Save Filters</button>
+          <div class="filter-actions">
+            <button id="resetFiltersBtn" type="button" class="btn-ghost">Reset</button>
+            <button id="saveFiltersBtn" type="button" class="btn-secondary">Save Filters</button>
+          </div>
         </div>
       </details>
     </section>
 
     <section class="media-section">
-      <div class="section-head">Detected Streams &amp; Media</div>
+      <div class="section-head">
+        <span>Detected Streams &amp; Media</span>
+        <span class="count-badge hidden" id="mediaCount">0</span>
+      </div>
       <div id="mediaList" class="media-list">
-        <div class="empty">No streams detected on this tab yet. Play a video to sniff .m3u8 / .mp4 links.</div>
+        <div class="empty">
+          <svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="2" y="4" width="20" height="14" rx="2" />
+            <path d="m10 8 5 3-5 3V8Z" />
+          </svg>
+          <div>No streams detected on this tab yet.</div>
+          <div class="empty-sub">Play a video or open YouTube to grab media.</div>
+        </div>
       </div>
     </section>
 
     <div id="feedback" class="feedback hidden"></div>
+
+    <footer class="footer">
+      <span>FluxDM Integration</span>
+      <span>Created by Tanvir</span>
+    </footer>
 
     <script src="popup.js"></script>
   </body>
