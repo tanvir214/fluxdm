@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9.2 — 2026-12-26
+- **Fix (YouTube):** Extension now exports YouTube session cookies in Netscape `cookies.txt` format automatically (`chrome.cookies`) and FluxDM passes them to `yt-dlp --cookies` via a short-lived RAII temp file (auto-deleted immediately after exit). Fixes YouTube's *"Sign in to confirm you're not a bot"* error without manual cookie exporting.
+- **Fix (Engine):** `apply_request_headers` skips Netscape cookie payloads on standard HTTP requests.
+- **Fix (UX):** Clearer error message when YouTube requests bot verification from a standalone desktop link.
+
 ## v0.9.0 — 2026-12-26
 - **System Tray (IDM-style):** Clicking the close (`×`) button hides FluxDM to the Windows system tray instead of exiting, keeping active downloads and the browser extension bridge running in the background.
 - **Tray Menu:** Left-click restores FluxDM; right-click offers **Show FluxDM**, **Add Download...**, **Start Queue**, **Pause All**, and **Exit FluxDM**.

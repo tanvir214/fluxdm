@@ -58,6 +58,46 @@ async function getCookieHeader(url) {
   }
 }
 
+// Exports cookies in standard Netscape cookies.txt format for yt-dlp.
+async function exportNetscapeCookies(targetUrl) {
+  try {
+    const list = [];
+    const seen = new Set();
+    const pushAll = (arr) => {
+      for (const c of arr || []) {
+        const key = `${c.domain}|${c.path}|${c.name}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push(c);
+      }
+    };
+
+    const low = String(targetUrl || "").toLowerCase();
+    if (low.includes("youtube.com") || low.includes("youtu.be")) {
+      pushAll(await chrome.cookies.getAll({ domain: "youtube.com" }));
+      pushAll(await chrome.cookies.getAll({ domain: "google.com" }));
+    } else {
+      pushAll(await chrome.cookies.getAll({ url: targetUrl }));
+    }
+
+    if (list.length === 0) return "";
+    const lines = ["# Netscape HTTP Cookie File"];
+    for (const c of list) {
+      const domain = c.domain || "";
+      const includeSub = domain.startsWith(".") ? "TRUE" : "FALSE";
+      const path = c.path || "/";
+      const secure = c.secure ? "TRUE" : "FALSE";
+      const expiry = c.expirationDate ? Math.floor(c.expirationDate) : 0;
+      const name = String(c.name || "").replace(/[\t\r\n]/g, "");
+      const value = String(c.value || "").replace(/[\t\r\n]/g, "");
+      lines.push(`${domain}\t${includeSub}\t${path}\t${secure}\t${expiry}\t${name}\t${value}`);
+    }
+    return lines.join("\n") + "\n";
+  } catch {
+    return "";
+  }
+}
+
 function parseList(raw) {
   return String(raw || "")
     .split(/[,\s]+/)
@@ -286,14 +326,14 @@ chrome.downloads.onDeterminingFilename.addListener((downloadItem, suggest) => {
   })();
 });
 
-async function probeInFluxDM(url, referer, allowRetryPair = true) {
+async function probeInFluxDM(url, referer, cookies, allowRetryPair = true) {
   const config = await getConfig();
   let token = config.token;
   if (!token) token = await autoPair(true);
   if (!token) return { ok: false, error: "FluxDM is offline. Please open FluxDM." };
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 14000);
+  const timer = setTimeout(() => controller.abort(), 20000);
   try {
     const res = await fetch(`${getBaseUrl(config)}/api/probe`, {
       method: "POST",
@@ -305,13 +345,14 @@ async function probeInFluxDM(url, referer, allowRetryPair = true) {
         url,
         referer: referer || undefined,
         userAgent: navigator.userAgent,
+        cookies: cookies || undefined,
       }),
       signal: controller.signal,
     });
     clearTimeout(timer);
     if (res.status === 401 && allowRetryPair) {
       const fresh = await autoPair(true);
-      if (fresh) return probeInFluxDM(url, referer, false);
+      if (fresh) return probeInFluxDM(url, referer, cookies, false);
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` };
@@ -462,11 +503,13 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (!map || map.size === 0) {
       // Fall back to sending page URL to FluxDM (works for YouTube & yt-dlp sites!).
       if (tab.url && (tab.url.startsWith("http://") || tab.url.startsWith("https://"))) {
+        const netscapeCookies = await exportNetscapeCookies(tab.url);
         await sendToFluxDM({
           url: tab.url,
           fileName: trimFilename((tab.title || "video").replace(/\s*-\s*YouTube$/i, "") + ".mp4"),
           referer: tab.url,
           userAgent: navigator.userAgent,
+          cookies: netscapeCookies || undefined,
           isYtdlp: true,
           startImmediately: true,
           confirm: Boolean(config.askBeforeDownload),
@@ -583,7 +626,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         const isYtdlp = Boolean(msg.isYtdlp);
         const isHls = !isYtdlp && (Boolean(msg.isHls) || isHlsUrl(url));
-        const cookies = isYtdlp ? "" : await getCookieHeader(url);
+        const cookies = isYtdlp
+          ? await exportNetscapeCookies(url)
+          : await getCookieHeader(url);
         let fileName = trimFilename(msg.fileName || guessNameFromUrl(url, isHls));
         const title = msg.tabTitle || sender?.tab?.title || "";
         if (title && (isHls || isYtdlp)) {
@@ -607,7 +652,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
 
       if (msg.type === "PROBE_VIDEO") {
-        const res = await probeInFluxDM(msg.url, msg.referer || sender?.tab?.url);
+        const netscapeCookies = await exportNetscapeCookies(msg.url);
+        const res = await probeInFluxDM(
+          msg.url,
+          msg.referer || sender?.tab?.url,
+          netscapeCookies,
+        );
         sendResponse(res);
         return;
       }

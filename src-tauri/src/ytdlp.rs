@@ -240,13 +240,38 @@ fn build_quality_options_from_json(json: &serde_json::Value) -> Vec<HlsVariant> 
     opts
 }
 
-pub async fn probe_ytdlp(url: &str) -> Result<ProbeResult, String> {
+struct TempCookieFile(std::path::PathBuf);
+
+impl Drop for TempCookieFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Writes Netscape-format cookies (supplied by the browser extension) to a
+/// short-lived temp file that is automatically deleted when dropped.
+fn write_temp_cookies_file(cookies: Option<&str>) -> Option<TempCookieFile> {
+    let raw = cookies?.trim();
+    if !raw.starts_with("# Netscape") || raw.len() < 30 {
+        return None;
+    }
+    let path = std::env::temp_dir().join(format!("fluxdm_ck_{}.txt", uuid::Uuid::new_v4()));
+    std::fs::write(&path, raw).ok()?;
+    Some(TempCookieFile(path))
+}
+
+pub async fn probe_ytdlp(url: &str, cookies: Option<&str>) -> Result<ProbeResult, String> {
     let Some(ytdlp_bin) = resolve_ytdlp() else {
         return Err("yt-dlp was not found in PATH or bundled tools. Reinstall FluxDM or install yt-dlp.".to_string());
     };
 
+    let cookie_file = write_temp_cookies_file(cookies);
     let mut cmd = Command::new(&ytdlp_bin);
-    cmd.args(["--no-playlist", "--no-warnings", "-J", url])
+    cmd.args(["--no-playlist", "--no-warnings", "-J"]);
+    if let Some(ref cf) = cookie_file {
+        cmd.args(["--cookies", &cf.0.to_string_lossy()]);
+    }
+    cmd.arg(url)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(target_os = "windows")]
@@ -259,9 +284,16 @@ pub async fn probe_ytdlp(url: &str) -> Result<ProbeResult, String> {
         .map_err(|_| "yt-dlp probe timed out.".to_string())?
         .map_err(|e| format!("failed to run yt-dlp: {}", e))?;
 
+    drop(cookie_file);
+
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let msg = stderr.lines().last().unwrap_or("yt-dlp could not read this URL");
+        if msg.to_ascii_lowercase().contains("sign in to confirm")
+            || msg.to_ascii_lowercase().contains("not a bot")
+        {
+            return Err("YouTube requested sign-in verification. Open YouTube while signed in, reload the FluxDM extension, and click Download with FluxDM on the video.".to_string());
+        }
         return Err(msg.to_string());
     }
 
@@ -435,6 +467,12 @@ pub async fn run_ytdlp_download(
         }
     }
 
+    // Pass Netscape cookies via short-lived temp file (auto-deleted when download finishes).
+    let cookie_file = write_temp_cookies_file(item.cookies.as_deref());
+    if let Some(ref cf) = cookie_file {
+        cmd.args(["--cookies", &cf.0.to_string_lossy()]);
+    }
+
     cmd.args(["-o", &out_template, &item.url])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -535,6 +573,7 @@ pub async fn run_ytdlp_download(
     }
 
     let status = child.wait().await;
+    drop(cookie_file);
     let _ = stderr_task.await;
 
     if cancelled.load(Ordering::Relaxed) || *cancel_rx.borrow() {
@@ -565,7 +604,11 @@ pub async fn run_ytdlp_download(
         }
         _ => {
             let e_text = last_err.lock().await.clone();
-            let msg = if e_text.is_empty() {
+            let msg = if e_text.to_ascii_lowercase().contains("sign in to confirm")
+                || e_text.to_ascii_lowercase().contains("not a bot")
+            {
+                "YouTube requested sign-in verification. Grab the video using the FluxDM browser extension while signed into YouTube.".to_string()
+            } else if e_text.is_empty() {
                 "yt-dlp download failed".to_string()
             } else {
                 e_text

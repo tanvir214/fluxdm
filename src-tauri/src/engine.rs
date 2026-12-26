@@ -55,7 +55,7 @@ pub fn apply_request_headers(
             req = req.header(USER_AGENT, v);
         }
     }
-    if let Some(ck) = cookies.filter(|s| !s.trim().is_empty()) {
+    if let Some(ck) = cookies.filter(|s| !s.trim().is_empty() && !s.trim_start().starts_with("# Netscape")) {
         if let Ok(v) = HeaderValue::from_str(ck.trim()) {
             req = req.header(COOKIE, v);
         }
@@ -152,7 +152,7 @@ pub async fn probe_url(
 
     // Fast path for YouTube and other yt-dlp supported video sites.
     if crate::ytdlp::looks_like_ytdlp_url(url) {
-        return crate::ytdlp::probe_ytdlp(url).await;
+        return crate::ytdlp::probe_ytdlp(url, cookies).await;
     }
 
     // Fast path for obvious HLS (.m3u8) URLs.
