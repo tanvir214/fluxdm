@@ -98,36 +98,6 @@ fluxdm/
 
 ---
 
-## Build From Source
-
-### Prerequisites
-- **Node.js** 18+ and **npm**
-- **Rust** (`stable-x86_64-pc-windows-gnu` with WinLibs MinGW-w64, or `stable-x86_64-pc-windows-msvc` with VS Build Tools)
-- **WebView2 Runtime** (pre-installed on Windows 10/11)
-
-### Commands
-
-```powershell
-# Install frontend dependencies
-npm install
-
-# Run in development mode
-npm run tauri dev
-
-# Build frontend only
-npm run build
-
-# Run Rust engine, HLS & yt-dlp tests
-cd src-tauri
-cargo test --release
-
-# Build bundled Windows NSIS installer
-# (First place standalone ffmpeg.exe and yt-dlp.exe in src-tauri/resources/bin/)
-npm run tauri build
-```
-
----
-
 ## Bundled Third-Party Tools
 
 When built with the NSIS installer:
