@@ -9,6 +9,9 @@
 - **Fix (Engine):** `apply_request_headers` skips Netscape cookie payloads on standard HTTP requests.
 - **Fix (UX):** Clearer error message when YouTube requests bot verification from a standalone desktop link.
 
+## v0.9.1 — 2026-12-26
+- **Fix (Extension):** Prevented stuck *"Loading quality options..."* on YouTube with `try/catch`, `chrome.runtime.lastError` handling, 10s safety timeout, clean video URL extraction, and 5-minute probe caching.
+
 ## v0.9.0 — 2026-12-26
 - **System Tray (IDM-style):** Clicking the close (`×`) button hides FluxDM to the Windows system tray instead of exiting, keeping active downloads and the browser extension bridge running in the background.
 - **Tray Menu:** Left-click restores FluxDM; right-click offers **Show FluxDM**, **Add Download...**, **Start Queue**, **Pause All**, and **Exit FluxDM**.
