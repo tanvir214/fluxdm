@@ -315,6 +315,7 @@ impl DownloadManager {
         Ok(item)
     }
 
+    #[allow(dead_code)]
     pub async fn add_download(self: &Arc<Self>, req: AddDownloadRequest) -> Result<DownloadItem, String> {
         let url = req.url.trim().to_string();
         if url.is_empty() || (!url.starts_with("http://") && !url.starts_with("https://")) {
@@ -730,7 +731,15 @@ impl DownloadManager {
                         }
                     }
                 }
-                EngineOutcome::Paused { .. } | EngineOutcome::Failed { .. } => {}
+                EngineOutcome::Paused { .. } => {}
+                EngineOutcome::Failed { message } => {
+                    if let Ok(Some(mut failed)) = mgr.db.get_download(&id) {
+                        if failed.error_message.is_none() && !message.is_empty() {
+                            failed.error_message = Some(message);
+                        }
+                        let _ = mgr.app.emit("downloads:failed", &failed);
+                    }
+                }
             }
             mgr.emit_changed();
             if mgr.get_settings().auto_start_queued {

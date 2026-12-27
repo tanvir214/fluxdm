@@ -37,7 +37,8 @@ pub async fn add_download(
     manager: State<'_, Arc<DownloadManager>>,
     request: AddDownloadRequest,
 ) -> Result<DownloadItem, String> {
-    manager.add_download(request).await
+    // Enqueue immediately and perform all probing in the background worker (IDM-style).
+    manager.add_download_fast(request).await
 }
 
 #[tauri::command]

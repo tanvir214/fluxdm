@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.9.4 — 2026-12-27
+- **Feature (Single Instance):** Enforced single-instance mode via `tauri-plugin-single-instance` — launching FluxDM again restores and focuses the existing window (even from the system tray) instead of opening a second copy.
+- **Feature (Background Probing & Failure Alerts):** Clicking **Start Download** in the download popup now enqueues immediately and runs all HTTP/HLS/`yt-dlp` probing in the background (IDM-style). Failed probes/downloads emit `downloads:failed` and show a bottom-right **Download Failed** alert card with **Refresh Link**, **Retry**, and **Dismiss**.
+- **Feature (Refresh Download Link):** Added **Refresh URL** to the top toolbar, row actions column, and a new IDM-style right-click context menu on rows. Now safely pauses active/queued downloads first, skips HTTP byte-size mismatch checks for `yt-dlp` streams, and adds one-click **Paste**, saved-data banner, collapsible advanced headers, and a **Resume immediately** checkbox in **RefreshUrlModal**.
+- **UI:** Reduced default **ETA** column width (`7% → 5%` standard, `6% → 4%` wide, min `3.5%`, tighter padding) with `fluxdm_col_weights_v3`.
+
 ## v0.9.3 — 2026-12-27
 - **Feature:** Added IDM-style **Download Complete** popup window showing filename, size, category, and save path with **Open File**, **Open Folder**, and **Close** buttons (restores FluxDM from system tray automatically when a download finishes).
 - **Settings:** Added toggle for **Show "Download Complete" popup when a download finishes** (ON by default).

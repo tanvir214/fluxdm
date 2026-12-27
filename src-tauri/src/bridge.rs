@@ -164,13 +164,13 @@ async fn handle_connection(mut stream: TcpStream, manager: Arc<DownloadManager>)
     };
 
     if method == "GET" && path == "/api/ping" {
-        return send_json(
-            &mut stream,
-            "200 OK",
-            origin.as_deref(),
-            r#"{"ok":true,"app":"FluxDM","version":"0.9.3"}"#,
-        )
-        .await;
+        let payload = serde_json::json!({
+            "ok": true,
+            "app": "FluxDM",
+            "version": env!("CARGO_PKG_VERSION")
+        })
+        .to_string();
+        return send_json(&mut stream, "200 OK", origin.as_deref(), &payload).await;
     }
 
     // Auto-pairing endpoint: ONLY trusted browser extension origins may retrieve the token.
@@ -190,7 +190,7 @@ async fn handle_connection(mut stream: TcpStream, manager: Arc<DownloadManager>)
             "ok": true,
             "token": s.browser_bridge_token,
             "port": s.browser_bridge_port,
-            "version": "0.9.3"
+            "version": env!("CARGO_PKG_VERSION")
         })
         .to_string();
         return send_json(&mut stream, "200 OK", origin.as_deref(), &payload).await;

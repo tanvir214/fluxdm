@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  AlertTriangle,
   Gauge,
   Info,
   Pause,
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
   Square,
   Trash2,
+  X,
   Zap,
 } from "lucide-react";
 import { api } from "./api";
@@ -57,6 +60,7 @@ export default function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [confirmQueue, setConfirmQueue] = useState<AddDownloadRequest[]>([]);
   const [completedQueue, setCompletedQueue] = useState<DownloadItem[]>([]);
+  const [failedAlerts, setFailedAlerts] = useState<DownloadItem[]>([]);
   const [batchPayload, setBatchPayload] = useState<BatchDownloadPayload | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
@@ -85,6 +89,7 @@ export default function App() {
     let unlistenProgress: (() => void) | undefined;
     let unlistenChanged: (() => void) | undefined;
     let unlistenCompleted: (() => void) | undefined;
+    let unlistenFailed: (() => void) | undefined;
     let unlistenConfirm: (() => void) | undefined;
     let unlistenBatch: (() => void) | undefined;
     let unlistenOpenAdd: (() => void) | undefined;
@@ -121,9 +126,19 @@ export default function App() {
     void api.onCompleted((item) => {
       setTotalSpeed(0);
       setCompletedQueue((prev) => [...prev, item]);
+      setFailedAlerts((prev) => prev.filter((f) => f.id !== item.id));
       showToast(`Completed: ${item.fileName}`);
     }).then((fn) => {
       unlistenCompleted = fn;
+    });
+
+    void api.onFailed((item) => {
+      setFailedAlerts((prev) => {
+        const rest = prev.filter((f) => f.id !== item.id);
+        return [...rest.slice(-2), item];
+      });
+    }).then((fn) => {
+      unlistenFailed = fn;
     });
 
     void api.onConfirmRequest((req) => {
@@ -148,6 +163,7 @@ export default function App() {
       unlistenProgress?.();
       unlistenChanged?.();
       unlistenCompleted?.();
+      unlistenFailed?.();
       unlistenConfirm?.();
       unlistenBatch?.();
       unlistenOpenAdd?.();
@@ -218,7 +234,11 @@ export default function App() {
     const created = await api.addDownload(req);
     setSelectedId(created.id);
     await refreshList();
-    showToast(`Added ${created.fileName}`);
+    showToast(
+      req.startImmediately === false
+        ? `Added ${created.fileName} (paused)`
+        : `Started ${created.fileName} — probing in background`,
+    );
   };
 
   const handlePauseRow = useCallback(
@@ -431,7 +451,7 @@ export default function App() {
             className="inline-flex items-center gap-1 hover:text-sky-300 cursor-pointer"
             title="About FluxDM"
           >
-            <span>v0.9.3</span>
+            <span>v0.9.4</span>
           </button>
         </div>
 
@@ -531,15 +551,79 @@ export default function App() {
           onConfirm={async (deleteFile) => {
             await api.deleteDownload(deleteTarget.id, deleteFile);
             if (selectedId === deleteTarget.id) setSelectedId(null);
+            setFailedAlerts((prev) => prev.filter((f) => f.id !== deleteTarget.id));
             await refreshList();
           }}
         />
       )}
 
-      {/* Subtle Toast */}
-      {toast && (
-        <div className="fixed bottom-11 right-4 z-50 px-3.5 py-2 rounded-lg bg-[#172030] border border-sky-500/30 text-xs text-slate-100 shadow-xl">
-          {toast}
+      {/* Bottom-Right Notifications (Failed Alerts + Subtle Toast) */}
+      {(toast || failedAlerts.length > 0) && (
+        <div className="fixed bottom-11 right-4 z-50 flex flex-col items-end gap-2 max-w-sm w-full pointer-events-none">
+          {toast && (
+            <div className="pointer-events-auto px-3.5 py-2 rounded-lg bg-[#172030] border border-sky-500/30 text-xs text-slate-100 shadow-xl">
+              {toast}
+            </div>
+          )}
+
+          {failedAlerts.map((item) => (
+            <div
+              key={item.id}
+              className="pointer-events-auto w-full rounded-xl bg-[#16141a] border border-red-500/40 shadow-2xl overflow-hidden"
+            >
+              <div className="flex items-start gap-2.5 p-3">
+                <div className="w-7 h-7 shrink-0 rounded-lg bg-red-500/15 border border-red-500/30 flex items-center justify-center mt-0.5">
+                  <AlertTriangle className="w-4 h-4 text-red-400" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-red-300">Download Failed</span>
+                    <button
+                      onClick={() =>
+                        setFailedAlerts((prev) => prev.filter((f) => f.id !== item.id))
+                      }
+                      title="Dismiss"
+                      className="p-0.5 rounded hover:bg-[#2a2230] text-slate-400 hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <p
+                    className="text-[11px] font-medium text-slate-200 truncate mt-0.5"
+                    title={item.fileName}
+                  >
+                    {item.fileName}
+                  </p>
+                  <p className="text-[11px] text-red-200/85 mt-1 leading-snug break-words line-clamp-3">
+                    {item.errorMessage || "Failed to probe or download this URL."}
+                  </p>
+                  <div className="flex items-center gap-1.5 mt-2.5">
+                    <button
+                      onClick={() => {
+                        setSelectedId(item.id);
+                        setRefreshTarget(item);
+                        setFailedAlerts((prev) => prev.filter((f) => f.id !== item.id));
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 border border-sky-500/30 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Refresh Link
+                    </button>
+                    <button
+                      onClick={() => {
+                        setFailedAlerts((prev) => prev.filter((f) => f.id !== item.id));
+                        void api.resumeDownload(item.id).catch((e) => showToast(String(e)));
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-[#221f2a] text-slate-200 hover:bg-[#2e2938] border border-[#363142] cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Retry
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>

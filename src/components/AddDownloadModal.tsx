@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen, Loader2, Search, ShieldCheck, X } from "lucide-react";
 import type { AddDownloadRequest, AppSettings, ProbeResult } from "../types";
@@ -40,10 +40,21 @@ export function AddDownloadModal({
   const [probeError, setProbeError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const probeGenRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      probeGenRef.current += 1;
+    };
+  }, []);
 
   const runProbe = async (targetUrl: string) => {
     const trimmed = targetUrl.trim();
     if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return;
+    const gen = ++probeGenRef.current;
     setProbing(true);
     setProbeError(null);
     try {
@@ -53,6 +64,7 @@ export function AddDownloadModal({
         userAgent || undefined,
         cookies || undefined,
       );
+      if (!mountedRef.current || gen !== probeGenRef.current) return;
       setProbe(res);
       setFileName((prev) => {
         if (res.isYtdlp) return res.fileName;
@@ -69,10 +81,13 @@ export function AddDownloadModal({
         setSelectedVariantUrl("");
       }
     } catch (err) {
+      if (!mountedRef.current || gen !== probeGenRef.current) return;
       setProbe(null);
       setProbeError(String(err));
     } finally {
-      setProbing(false);
+      if (mountedRef.current && gen === probeGenRef.current) {
+        setProbing(false);
+      }
     }
   };
 
@@ -108,6 +123,8 @@ export function AddDownloadModal({
       setError("Please enter a valid http:// or https:// URL.");
       return;
     }
+    // Cancel any in-flight preview probe; probing continues in the background worker.
+    probeGenRef.current += 1;
     setSubmitting(true);
     setError(null);
     try {
