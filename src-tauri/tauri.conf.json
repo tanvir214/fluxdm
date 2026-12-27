@@ -26,6 +26,7 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Tanvir",
     "targets": ["nsis"],
     "resources": ["resources/bin/*"],
     "icon": [

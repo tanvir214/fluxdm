@@ -12,6 +12,9 @@
     <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1e293b?style=flat-square" alt="Platform Windows x64" />
     <img src="https://img.shields.io/badge/engine-Rust%20%2B%20Tokio-f97316?style=flat-square" alt="Rust + Tokio" />
     <img src="https://img.shields.io/badge/extension-Manifest%20V3-22c55e?style=flat-square" alt="Manifest V3 Extension" />
+    <a href="LICENSE">
+      <img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License GPL-3.0" />
+    </a>
   </p>
 </div>
 
@@ -105,6 +108,23 @@ When built with the NSIS installer:
 - **[yt-dlp](https://github.com/yt-dlp/yt-dlp)** — released under the **Unlicense**.
 
 *(If you redistribute FluxDM as a closed-source commercial product, replace the bundled FFmpeg binary with an LGPL build.)*
+
+---
+
+## Code Signing Policy
+
+Windows release builds are built reproducibly on GitHub-hosted runners via [`.github/workflows/release.yml`](.github/workflows/release.yml).
+
+- **Code Signing:** Preparing for free open-source code signing through [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/) *(application pending)*.
+- **Project Roles:**
+  - Committers, Reviewers, and Approvers: **Tanvir** (repository maintainer).
+- **Privacy Policy:** FluxDM does **not** collect, store, or transmit telemetry or personal data to any developer-owned server. It only connects to the download URLs you explicitly add or capture, and exposes a local-only bridge (`127.0.0.1:47291`) restricted to the paired browser extension.
+
+---
+
+## License
+
+FluxDM is licensed under the **[GNU General Public License v3.0](LICENSE)** (`GPL-3.0-only`).
 
 ---
 

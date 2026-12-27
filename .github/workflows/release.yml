@@ -1,0 +1,100 @@
+name: Build, Sign & Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows Installer (Unsigned)
+    runs-on: windows-latest
+    outputs:
+      artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+      artifact-name: ${{ steps.upload-unsigned.outputs.artifact-name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Stage bundled FFmpeg and standalone yt-dlp
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $binDir = "src-tauri/resources/bin"
+          New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+
+          # Download standalone yt-dlp.exe (Unlicense)
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" `
+            -OutFile "$binDir/yt-dlp.exe" -UseBasicParsing
+
+          # Download FFmpeg Windows release essentials zip (GPLv3) and extract ffmpeg.exe
+          $zipPath = "$env:RUNNER_TEMP/ffmpeg.zip"
+          $extractDir = "$env:RUNNER_TEMP/ffmpeg_extract"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" `
+            -OutFile $zipPath -UseBasicParsing
+          Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+          $ffmpegExe = Get-ChildItem -Path $extractDir -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          if (-not $ffmpegExe) { throw "ffmpeg.exe not found in extracted archive." }
+          Copy-Item -Path $ffmpegExe.FullName -Destination "$binDir/ffmpeg.exe" -Force
+
+          Get-ChildItem $binDir | Select-Object Name, Length
+
+      - name: Run Rust unit tests
+        working-directory: src-tauri
+        run: cargo test --release
+
+      - name: Build Tauri NSIS installer
+        run: npm run tauri build
+
+      - name: Upload unsigned installer artifact
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluxdm-installer-unsigned
+          path: src-tauri/target/release/bundle/nsis/FluxDM_*_x64-setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  sign-and-release:
+    name: Sign with SignPath & Publish Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && vars.SIGNPATH_ENABLED == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Submit signing request to SignPath
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'fluxdm' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ needs.build.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: ./signed-release
+
+      - name: Publish signed installer to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ./signed-release/*.exe
+          generate_release_notes: true

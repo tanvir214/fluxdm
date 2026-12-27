@@ -2,7 +2,8 @@
 name = "fluxdm"
 version = "0.9.4"
 description = "FluxDM — Fast Multi-Segment Download Manager"
-authors = ["FluxDM"]
+authors = ["Tanvir"]
+license = "GPL-3.0-only"
 edition = "2021"
 
 [lib]
