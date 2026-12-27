@@ -5,6 +5,7 @@ import {
   Pause,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Settings,
   Square,
@@ -236,6 +237,10 @@ export default function App() {
     (p: string) => void api.showInFolder(p).catch((e) => showToast(String(e))),
     [showToast],
   );
+  const handleRestartRow = useCallback(
+    (id: string) => void api.restartDownload(id).catch((e) => showToast(String(e))),
+    [showToast],
+  );
   const handleOpenAdd = useCallback(() => setShowAddModal(true), []);
 
   const handleSaveSettings = async (next: AppSettings) => {
@@ -252,6 +257,7 @@ export default function App() {
     (selectedItem.status === "downloading" ||
       selectedItem.status === "probing" ||
       selectedItem.status === "queued");
+  const canRefreshSelected = selectedItem && selectedItem.status !== "completed";
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#0b0e14] text-slate-100 overflow-hidden">
@@ -289,6 +295,14 @@ export default function App() {
               className="p-2 rounded-lg text-slate-300 hover:bg-[#1b2435] disabled:opacity-35 disabled:hover:bg-transparent cursor-pointer"
             >
               <Pause className="w-4 h-4" />
+            </button>
+            <button
+              disabled={!canRefreshSelected}
+              onClick={() => selectedItem && setRefreshTarget(selectedItem)}
+              title="Refresh download link (keep progress)"
+              className="p-2 rounded-lg text-slate-300 hover:bg-[#1b2435] hover:text-sky-300 disabled:opacity-35 disabled:hover:bg-transparent cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
             </button>
             <button
               disabled={!selectedItem}
@@ -368,6 +382,8 @@ export default function App() {
             onDelete={setDeleteTarget}
             onOpenFile={handleOpenFileRow}
             onShowInFolder={handleShowFolderRow}
+            onRefreshUrl={setRefreshTarget}
+            onRestart={handleRestartRow}
             onOpenAdd={handleOpenAdd}
           />
 
@@ -491,16 +507,20 @@ export default function App() {
         <RefreshUrlModal
           item={refreshTarget}
           onClose={() => setRefreshTarget(null)}
-          onConfirm={async (newUrl, referer, userAgent) => {
+          onConfirm={async (newUrl, referer, userAgent, resumeNow = true) => {
             await api.refreshUrl({
               id: refreshTarget.id,
               newUrl,
               referer,
               userAgent,
-              resumeNow: true,
+              resumeNow,
             });
             await refreshList();
-            showToast("URL updated — resuming download");
+            showToast(
+              resumeNow
+                ? "Link updated — resuming without losing progress"
+                : "Download link updated — progress preserved",
+            );
           }}
         />
       )}

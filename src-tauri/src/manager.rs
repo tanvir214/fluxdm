@@ -545,37 +545,76 @@ impl DownloadManager {
         let Some(existing) = self.db.get_download(&req.id)? else {
             return Err("Download not found.".to_string());
         };
-        if self.active.lock().unwrap().contains_key(&req.id) {
-            return Err("Pause the download before refreshing its URL.".to_string());
+        if existing.status == DownloadStatus::Completed {
+            return Err("Cannot refresh URL of a completed download.".to_string());
         }
         let new_url = req.new_url.trim();
         if !new_url.starts_with("http://") && !new_url.starts_with("https://") {
             return Err("Please enter a valid http:// or https:// URL.".to_string());
         }
 
+        // Safely pause an active/queued download first so its exact progress is saved
+        // and the exiting worker cannot overwrite the refreshed status or URL.
+        let active_tx = self.active.lock().unwrap().get(&req.id).cloned();
+        if let Some(tx) = active_tx {
+            let _ = tx.send(true);
+            for _ in 0..60 {
+                if !self.active.lock().unwrap().contains_key(&req.id) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            if self.active.lock().unwrap().contains_key(&req.id) {
+                return Err("Download is still pausing. Please try again in a moment.".to_string());
+            }
+        } else if existing.status == DownloadStatus::Queued {
+            self.db.update_status(&req.id, DownloadStatus::Paused, None)?;
+        }
+
         let ua = req
             .user_agent
-            .clone()
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
             .or_else(|| existing.user_agent.clone())
             .unwrap_or_else(|| self.get_settings().default_user_agent);
-        let referer = req.referer.clone().or_else(|| existing.referer.clone());
-        let cookies = req.cookies.clone().or_else(|| existing.cookies.clone());
+        let referer = req
+            .referer
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or_else(|| existing.referer.clone());
+        let cookies = req
+            .cookies
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .or_else(|| existing.cookies.clone());
 
         let probe = probe_url(&self.client, new_url, referer.as_deref(), Some(&ua), cookies.as_deref()).await?;
-        if !existing.is_hls {
+        if !existing.is_hls && !existing.is_ytdlp {
             if let (Some(old_sz), Some(new_sz)) = (existing.total_size, probe.total_size) {
                 if old_sz != new_sz {
                     return Err(format!(
-                        "File size mismatch (existing: {} bytes, new URL: {} bytes). Cannot safely resume.",
+                        "File size mismatch (existing: {} bytes, new URL: {} bytes). Cannot safely resume without corrupting data.",
                         old_sz, new_sz
                     ));
                 }
             }
         }
 
+        let final_url = if existing.is_ytdlp && probe.final_url.is_empty() {
+            new_url.to_string()
+        } else {
+            probe.final_url
+        };
+
         self.db.update_url_headers(
             &req.id,
-            &probe.final_url,
+            &final_url,
             referer.as_deref(),
             Some(&ua),
             cookies.as_deref(),

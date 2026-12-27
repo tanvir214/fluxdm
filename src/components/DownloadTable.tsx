@@ -9,6 +9,9 @@ import {
   Package,
   Pause,
   Play,
+  RefreshCw,
+  RotateCcw,
+  Copy,
   Trash2,
   ExternalLink,
   Plus,
@@ -26,6 +29,8 @@ interface Props {
   onDelete: (item: DownloadItem) => void;
   onOpenFile: (path: string) => void;
   onShowInFolder: (path: string) => void;
+  onRefreshUrl: (item: DownloadItem) => void;
+  onRestart: (id: string) => void;
   onOpenAdd: () => void;
 }
 
@@ -43,25 +48,25 @@ const COLUMNS: ColDef[] = [
   { key: "progress", label: "Progress", minPct: 10 },
   { key: "size", label: "Size", minPct: 9 },
   { key: "speed", label: "Speed", minPct: 7 },
-  { key: "eta", label: "ETA", minPct: 5 },
+  { key: "eta", label: "ETA", minPct: 3.5 },
   { key: "status", label: "Status", minPct: 7 },
-  { key: "actions", label: "Actions", align: "right", minPct: 7 },
+  { key: "actions", label: "Actions", align: "right", minPct: 8 },
 ];
 
-const STORAGE_KEY = "fluxdm_col_weights_v2";
+const STORAGE_KEY = "fluxdm_col_weights_v3";
 
 /** Default column percentage weights tuned responsively per container width. */
 function defaultWeightsForWidth(width: number): Record<ColKey, number> {
   if (width > 0 && width < 760) {
     // Narrow window / compact laptop split
-    return { name: 32, progress: 16, size: 15, speed: 15, eta: 0, status: 12, actions: 10 };
+    return { name: 31, progress: 15, size: 15, speed: 14, eta: 0, status: 12, actions: 13 };
   }
   if (width >= 1200) {
     // Wide desktop monitor
-    return { name: 38, progress: 16, size: 12, speed: 12, eta: 6, status: 8, actions: 8 };
+    return { name: 40, progress: 15, size: 12, speed: 12, eta: 4, status: 8, actions: 9 };
   }
   // Standard laptop width
-  return { name: 32, progress: 16, size: 13, speed: 13, eta: 7, status: 10, actions: 9 };
+  return { name: 33, progress: 15, size: 13, speed: 13, eta: 5, status: 10, actions: 11 };
 }
 
 function loadSavedWeights(): Record<ColKey, number> | null {
@@ -70,13 +75,13 @@ function loadSavedWeights(): Record<ColKey, number> | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<Record<ColKey, number>>;
     const out: Record<ColKey, number> = {
-      name: 32,
-      progress: 16,
+      name: 33,
+      progress: 15,
       size: 13,
       speed: 13,
-      eta: 7,
+      eta: 5,
       status: 10,
-      actions: 9,
+      actions: 11,
     };
     let sum = 0;
     for (const col of COLUMNS) {
@@ -137,6 +142,8 @@ interface RowProps {
   onDelete: (item: DownloadItem) => void;
   onOpenFile: (path: string) => void;
   onShowInFolder: (path: string) => void;
+  onRefreshUrl: (item: DownloadItem) => void;
+  onContextMenu: (e: React.MouseEvent, item: DownloadItem) => void;
 }
 
 const DownloadRow = memo(function DownloadRow({
@@ -149,6 +156,8 @@ const DownloadRow = memo(function DownloadRow({
   onDelete,
   onOpenFile,
   onShowInFolder,
+  onRefreshUrl,
+  onContextMenu,
 }: RowProps) {
   const pct = formatPercent(d.downloadedBytes, d.totalSize);
   const isActive = d.status === "downloading" || d.status === "probing";
@@ -156,6 +165,7 @@ const DownloadRow = memo(function DownloadRow({
   return (
     <tr
       onClick={() => onSelect(d.id)}
+      onContextMenu={(e) => onContextMenu(e, d)}
       onDoubleClick={() => {
         if (d.status === "completed") onOpenFile(d.fullPath);
       }}
@@ -255,7 +265,7 @@ const DownloadRow = memo(function DownloadRow({
 
       {/* ETA (hidden automatically on narrow windows) */}
       {showEta && (
-        <td className="py-1 px-2 tabular-nums text-[11px] text-slate-400 truncate border-r border-[#141b27]">
+        <td className="py-1 px-1.5 tabular-nums text-[11px] text-slate-400 truncate border-r border-[#141b27]">
           {isActive ? formatEta(d.etaSeconds) : <span className="text-slate-600">—</span>}
         </td>
       )}
@@ -288,22 +298,33 @@ const DownloadRow = memo(function DownloadRow({
                 <FolderOpen className="w-3.5 h-3.5" />
               </button>
             </>
-          ) : isActive || d.status === "queued" ? (
-            <button
-              onClick={() => onPause(d.id)}
-              title="Pause"
-              className="p-1 rounded hover:bg-[#222d42] text-amber-400 cursor-pointer"
-            >
-              <Pause className="w-3.5 h-3.5" />
-            </button>
           ) : (
-            <button
-              onClick={() => onResume(d.id)}
-              title="Resume"
-              className="p-1 rounded hover:bg-[#222d42] text-sky-400 cursor-pointer"
-            >
-              <Play className="w-3.5 h-3.5" />
-            </button>
+            <>
+              {isActive || d.status === "queued" ? (
+                <button
+                  onClick={() => onPause(d.id)}
+                  title="Pause"
+                  className="p-1 rounded hover:bg-[#222d42] text-amber-400 cursor-pointer"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <button
+                  onClick={() => onResume(d.id)}
+                  title="Resume"
+                  className="p-1 rounded hover:bg-[#222d42] text-sky-400 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <button
+                onClick={() => onRefreshUrl(d)}
+                title="Refresh download link (keep progress)"
+                className="p-1 rounded hover:bg-[#222d42] text-slate-400 hover:text-sky-300 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+              </button>
+            </>
           )}
           <button
             onClick={() => onDelete(d)}
@@ -327,6 +348,8 @@ export function DownloadTable({
   onDelete,
   onOpenFile,
   onShowInFolder,
+  onRefreshUrl,
+  onRestart,
   onOpenAdd,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -335,6 +358,44 @@ export function DownloadTable({
     () => loadSavedWeights(),
   );
   const [draggingKey, setDraggingKey] = useState<ColKey | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    item: DownloadItem;
+  } | null>(null);
+
+  // Close row context menu on outside click, scroll, resize, or Escape.
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [contextMenu]);
+
+  const handleRowContextMenu = useCallback(
+    (e: React.MouseEvent, item: DownloadItem) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onSelect(item.id);
+      const menuW = 228;
+      const menuH = 260;
+      const x = Math.min(e.clientX, window.innerWidth - menuW - 8);
+      const y = Math.min(e.clientY, window.innerHeight - menuH - 8);
+      setContextMenu({ x: Math.max(8, x), y: Math.max(8, y), item });
+    },
+    [onSelect],
+  );
 
   // Track table container width dynamically so column weights adapt smoothly to device size.
   useEffect(() => {
@@ -472,7 +533,13 @@ export function DownloadTable({
                 <th
                   key={col.key}
                   className={`relative py-1.5 select-none whitespace-nowrap overflow-hidden text-ellipsis ${
-                    idx === 0 ? "pl-3 pr-2" : isLast ? "pl-2 pr-3" : "px-2"
+                    idx === 0
+                      ? "pl-3 pr-2"
+                      : isLast
+                        ? "pl-2 pr-3"
+                        : col.key === "eta"
+                          ? "px-1.5"
+                          : "px-2"
                   } ${col.align === "right" ? "text-right" : "text-left"}`}
                 >
                   <span className="truncate">{col.label}</span>
@@ -506,10 +573,117 @@ export function DownloadTable({
               onDelete={onDelete}
               onOpenFile={onOpenFile}
               onShowInFolder={onShowInFolder}
+              onRefreshUrl={onRefreshUrl}
+              onContextMenu={handleRowContextMenu}
             />
           ))}
         </tbody>
       </table>
+
+      {contextMenu && (
+        <div
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed z-50 w-56 rounded-lg bg-[#121926] border border-[#26334a] shadow-2xl py-1 text-xs text-slate-200 select-none"
+        >
+          {contextMenu.item.status === "completed" ? (
+            <button
+              onClick={() => {
+                onOpenFile(contextMenu.item.fullPath);
+                setContextMenu(null);
+              }}
+              className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-[#1e293d] text-left cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-emerald-400" />
+              Open file
+            </button>
+          ) : contextMenu.item.status === "downloading" ||
+            contextMenu.item.status === "probing" ||
+            contextMenu.item.status === "queued" ? (
+            <button
+              onClick={() => {
+                onPause(contextMenu.item.id);
+                setContextMenu(null);
+              }}
+              className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-[#1e293d] text-left cursor-pointer"
+            >
+              <Pause className="w-3.5 h-3.5 text-amber-400" />
+              Pause download
+            </button>
+          ) : (
+            <button
+              onClick={() => {
+                onResume(contextMenu.item.id);
+                setContextMenu(null);
+              }}
+              className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-[#1e293d] text-left cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5 text-sky-400" />
+              Resume download
+            </button>
+          )}
+
+          {contextMenu.item.status !== "completed" && (
+            <button
+              onClick={() => {
+                onRefreshUrl(contextMenu.item);
+                setContextMenu(null);
+              }}
+              className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-sky-500/15 text-sky-300 text-left cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh download link…
+            </button>
+          )}
+
+          <button
+            onClick={() => {
+              onShowInFolder(contextMenu.item.fullPath);
+              setContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-[#1e293d] text-left cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-slate-400" />
+            Show in folder
+          </button>
+
+          <div className="my-1 border-t border-[#1f2a3d]" />
+
+          <button
+            onClick={() => {
+              void navigator.clipboard.writeText(contextMenu.item.url).catch(() => {});
+              setContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-[#1e293d] text-left cursor-pointer"
+          >
+            <Copy className="w-3.5 h-3.5 text-slate-400" />
+            Copy URL
+          </button>
+          <button
+            onClick={() => {
+              onRestart(contextMenu.item.id);
+              setContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-[#1e293d] text-left cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
+            Restart from beginning
+          </button>
+
+          <div className="my-1 border-t border-[#1f2a3d]" />
+
+          <button
+            onClick={() => {
+              onDelete(contextMenu.item);
+              setContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 flex items-center gap-2.5 hover:bg-red-500/15 text-red-400 text-left cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Delete…
+          </button>
+        </div>
+      )}
     </div>
   );
 }

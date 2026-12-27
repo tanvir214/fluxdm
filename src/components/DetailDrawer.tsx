@@ -73,9 +73,10 @@ export function DetailDrawer({
           >
             <FolderOpen className="w-3 h-3" /> Folder
           </button>
-          {item.status !== "completed" && item.status !== "downloading" && (
+          {item.status !== "completed" && (
             <button
               onClick={() => onOpenRefreshUrl(item)}
+              title="Replace expired download link without losing downloaded data"
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium bg-sky-500/15 text-sky-300 hover:bg-sky-500/25 border border-sky-500/30 cursor-pointer"
             >
               <RefreshCw className="w-3 h-3" /> Refresh URL
