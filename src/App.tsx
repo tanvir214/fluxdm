@@ -25,6 +25,7 @@ import { DownloadTable } from "./components/DownloadTable";
 import { DetailDrawer } from "./components/DetailDrawer";
 import { AddDownloadModal } from "./components/AddDownloadModal";
 import { BatchDownloadModal } from "./components/BatchDownloadModal";
+import { DownloadCompleteModal } from "./components/DownloadCompleteModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { AboutModal } from "./components/AboutModal";
 import { RefreshUrlModal } from "./components/RefreshUrlModal";
@@ -41,6 +42,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   browserBridgePort: 47291,
   browserBridgeToken: "",
   ffmpegPath: "",
+  showCompletePopup: true,
 };
 
 export default function App() {
@@ -53,6 +55,7 @@ export default function App() {
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [confirmQueue, setConfirmQueue] = useState<AddDownloadRequest[]>([]);
+  const [completedQueue, setCompletedQueue] = useState<DownloadItem[]>([]);
   const [batchPayload, setBatchPayload] = useState<BatchDownloadPayload | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
@@ -114,9 +117,10 @@ export default function App() {
       unlistenChanged = fn;
     });
 
-    void api.onCompleted(() => {
+    void api.onCompleted((item) => {
       setTotalSpeed(0);
-      showToast("Download completed");
+      setCompletedQueue((prev) => [...prev, item]);
+      showToast(`Completed: ${item.fileName}`);
     }).then((fn) => {
       unlistenCompleted = fn;
     });
@@ -159,6 +163,7 @@ export default function App() {
       if (e.key === "Escape") {
         setShowAddModal(false);
         setConfirmQueue((prev) => prev.slice(1));
+        setCompletedQueue((prev) => prev.slice(1));
         setBatchPayload(null);
         setShowSettings(false);
         setShowAbout(false);
@@ -410,7 +415,7 @@ export default function App() {
             className="inline-flex items-center gap-1 hover:text-sky-300 cursor-pointer"
             title="About FluxDM"
           >
-            <span>v0.9.2</span>
+            <span>v0.9.3</span>
           </button>
         </div>
 
@@ -472,6 +477,16 @@ export default function App() {
         />
       )}
       {showAbout && <AboutModal onClose={() => setShowAbout(false)} />}
+      {completedQueue.length > 0 && confirmQueue.length === 0 && !showAddModal && (
+        <DownloadCompleteModal
+          key={`done-${completedQueue[0].id}`}
+          item={completedQueue[0]}
+          queueRemaining={Math.max(0, completedQueue.length - 1)}
+          onClose={() => setCompletedQueue((prev) => prev.slice(1))}
+          onOpenFile={handleOpenFileRow}
+          onShowInFolder={handleShowFolderRow}
+        />
+      )}
       {refreshTarget && (
         <RefreshUrlModal
           item={refreshTarget}

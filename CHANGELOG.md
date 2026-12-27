@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.9.3 — 2026-12-27
+- **Feature:** Added IDM-style **Download Complete** popup window showing filename, size, category, and save path with **Open File**, **Open Folder**, and **Close** buttons (restores FluxDM from system tray automatically when a download finishes).
+- **Settings:** Added toggle for **Show "Download Complete" popup when a download finishes** (ON by default).
+
 ## v0.9.2 — 2026-12-26
 - **Fix (YouTube):** Extension now exports YouTube session cookies in Netscape `cookies.txt` format automatically (`chrome.cookies`) and FluxDM passes them to `yt-dlp --cookies` via a short-lived RAII temp file (auto-deleted immediately after exit). Fixes YouTube's *"Sign in to confirm you're not a bot"* error without manual cookie exporting.
 - **Fix (Engine):** `apply_request_headers` skips Netscape cookie payloads on standard HTTP requests.

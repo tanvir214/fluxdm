@@ -29,6 +29,9 @@ export function SettingsModal({ settings, onClose, onSave }: Props) {
   );
   const [userAgent, setUserAgent] = useState(settings.defaultUserAgent);
   const [autoStartQueued, setAutoStartQueued] = useState(settings.autoStartQueued);
+  const [showCompletePopup, setShowCompletePopup] = useState(
+    settings.showCompletePopup ?? true,
+  );
   const [bridgeEnabled, setBridgeEnabled] = useState(settings.browserBridgeEnabled);
   const [bridgePort, setBridgePort] = useState(settings.browserBridgePort);
   const [bridgeToken, setBridgeToken] = useState(settings.browserBridgeToken);
@@ -81,6 +84,7 @@ export function SettingsModal({ settings, onClose, onSave }: Props) {
         speedLimitBytesPerSec: Math.max(0, limitKbps) * 1024,
         defaultUserAgent: userAgent.trim() || settings.defaultUserAgent,
         autoStartQueued,
+        showCompletePopup,
         browserBridgeEnabled: bridgeEnabled,
         browserBridgePort: Number(bridgePort) || 47291,
         browserBridgeToken: bridgeToken,
@@ -209,6 +213,16 @@ export function SettingsModal({ settings, onClose, onSave }: Props) {
               className="accent-sky-400 w-4 h-4 rounded"
             />
             Automatically start next queued download when a slot opens
+          </label>
+
+          <label className="flex items-center gap-2.5 cursor-pointer text-slate-300">
+            <input
+              type="checkbox"
+              checked={showCompletePopup}
+              onChange={(e) => setShowCompletePopup(e.target.checked)}
+              className="accent-sky-400 w-4 h-4 rounded"
+            />
+            Show "Download Complete" popup when a download finishes
           </label>
 
           <div className="pt-3 border-t border-[#1f2a3d] space-y-3">

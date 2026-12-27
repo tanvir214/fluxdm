@@ -678,12 +678,21 @@ impl DownloadManager {
                 let mut active = mgr.active.lock().unwrap();
                 active.remove(&id);
             }
-            let _ = match outcome {
+            match outcome {
                 EngineOutcome::Completed { .. } => {
-                    let _ = mgr.app.emit("downloads:completed", &id);
+                    if let Ok(Some(finished)) = mgr.db.get_download(&id) {
+                        if mgr.get_settings().show_complete_popup {
+                            if let Some(win) = mgr.app.get_webview_window("main") {
+                                let _ = win.unminimize();
+                                let _ = win.show();
+                                let _ = win.set_focus();
+                            }
+                            let _ = mgr.app.emit("downloads:completed", &finished);
+                        }
+                    }
                 }
                 EngineOutcome::Paused { .. } | EngineOutcome::Failed { .. } => {}
-            };
+            }
             mgr.emit_changed();
             if mgr.get_settings().auto_start_queued {
                 mgr.pump_queue();

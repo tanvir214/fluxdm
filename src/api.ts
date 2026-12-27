@@ -62,8 +62,8 @@ export const api = {
   onChanged: (handler: () => void): Promise<UnlistenFn> =>
     listen("downloads:changed", () => handler()),
 
-  onCompleted: (handler: (id: string) => void): Promise<UnlistenFn> =>
-    listen<string>("downloads:completed", (e) => handler(e.payload)),
+  onCompleted: (handler: (item: DownloadItem) => void): Promise<UnlistenFn> =>
+    listen<DownloadItem>("downloads:completed", (e) => handler(e.payload)),
 
   onConfirmRequest: (handler: (req: AddDownloadRequest) => void): Promise<UnlistenFn> =>
     listen<AddDownloadRequest>("downloads:confirm", (e) => handler(e.payload)),

@@ -67,6 +67,7 @@ export interface AppSettings {
   browserBridgePort: number;
   browserBridgeToken: string;
   ffmpegPath: string;
+  showCompletePopup: boolean;
 }
 
 export interface ProbeResult {

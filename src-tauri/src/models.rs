@@ -141,6 +141,8 @@ pub struct AppSettings {
     pub browser_bridge_token: String,
     #[serde(default)]
     pub ffmpeg_path: String,
+    #[serde(default = "default_true")]
+    pub show_complete_popup: bool,
 }
 
 fn default_true() -> bool {
@@ -173,6 +175,7 @@ impl Default for AppSettings {
             browser_bridge_port: default_bridge_port(),
             browser_bridge_token: default_bridge_token(),
             ffmpeg_path: String::new(),
+            show_complete_popup: true,
         }
     }
 }
