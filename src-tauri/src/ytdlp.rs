@@ -3,7 +3,7 @@ use crate::models::{sanitize_filename, DownloadItem, DownloadProgressItem, Downl
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
@@ -73,6 +73,87 @@ pub fn resolve_ytdlp() -> Option<String> {
     None
 }
 
+/// Detects an available JavaScript runtime for yt-dlp's YouTube EJS solver
+/// (bundled `deno`, or `deno` / `node` / `bun` on PATH).
+fn resolve_js_runtime() -> Option<String> {
+    static JS_RUNTIME: OnceLock<Option<String>> = OnceLock::new();
+    JS_RUNTIME
+        .get_or_init(|| {
+            let check = |bin: &str| -> bool {
+                let mut cmd = std::process::Command::new(bin);
+                cmd.arg("--version")
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                #[cfg(target_os = "windows")]
+                {
+                    use std::os::windows::process::CommandExt;
+                    cmd.creation_flags(CREATE_NO_WINDOW);
+                }
+                cmd.status().map(|s| s.success()).unwrap_or(false)
+            };
+
+            let deno_name = if cfg!(target_os = "windows") {
+                "deno.exe"
+            } else {
+                "deno"
+            };
+            if let Ok(exe_path) = std::env::current_exe() {
+                if let Some(dir) = exe_path.parent() {
+                    for p in [
+                        dir.join("resources").join("bin").join(deno_name),
+                        dir.join("bin").join(deno_name),
+                        dir.join(deno_name),
+                    ] {
+                        let s = p.to_string_lossy().to_string();
+                        if p.exists() && check(&s) {
+                            return Some(format!("deno:{}", s));
+                        }
+                    }
+                }
+            }
+            for rt in ["deno", "node", "bun"] {
+                if check(rt) {
+                    return Some(rt.to_string());
+                }
+            }
+            None
+        })
+        .clone()
+}
+
+fn is_bot_or_auth_error(msg: &str) -> bool {
+    let low = msg.to_ascii_lowercase();
+    low.contains("sign in to confirm")
+        || low.contains("not a bot")
+        || low.contains("sign in to view")
+        || low.contains("age-restricted")
+        || low.contains("private video")
+        || low.contains("members-only")
+        || low.contains("login required")
+}
+
+fn is_format_unavailable_error(msg: &str) -> bool {
+    let low = msg.to_ascii_lowercase();
+    low.contains("requested format is not available")
+        || low.contains("no video formats found")
+}
+
+fn apply_js_runtime_args(cmd: &mut Command, js_runtime: Option<&str>) {
+    if let Some(rt) = js_runtime {
+        cmd.args(["--js-runtimes", rt, "--remote-components", "ejs:github"]);
+    }
+}
+
+fn normalize_ytdlp_error(raw: &str) -> String {
+    if is_bot_or_auth_error(raw) {
+        "YouTube requested sign-in verification. Open YouTube while signed in, reload the FluxDM extension, and click Download with FluxDM on the video.".to_string()
+    } else if raw.trim().is_empty() {
+        "yt-dlp download failed".to_string()
+    } else {
+        raw.trim().to_string()
+    }
+}
+
 fn default_quality_options() -> Vec<HlsVariant> {
     vec![
         HlsVariant {
@@ -100,7 +181,7 @@ fn default_quality_options() -> Vec<HlsVariant> {
             label: "480p SD (MP4)".to_string(),
         },
         HlsVariant {
-            url: "bv*[height<=360][ext=mp4]+ba[ext=m4a]/b[height<=360][ext=mp4]/b".to_string(),
+            url: "bv*[height<=360][ext=mp4]+ba[ext=m4a]/b[height<=360][ext=mp4]/bv*[height<=360]+ba/b".to_string(),
             resolution: Some("360p".to_string()),
             bandwidth: 360,
             label: "360p (MP4)".to_string(),
@@ -260,14 +341,16 @@ fn write_temp_cookies_file(cookies: Option<&str>) -> Option<TempCookieFile> {
     Some(TempCookieFile(path))
 }
 
-pub async fn probe_ytdlp(url: &str, cookies: Option<&str>) -> Result<ProbeResult, String> {
-    let Some(ytdlp_bin) = resolve_ytdlp() else {
-        return Err("yt-dlp was not found in PATH or bundled tools. Reinstall FluxDM or install yt-dlp.".to_string());
-    };
-
+async fn run_ytdlp_probe_once(
+    ytdlp_bin: &str,
+    url: &str,
+    js_runtime: Option<&str>,
+    cookies: Option<&str>,
+) -> Result<serde_json::Value, String> {
     let cookie_file = write_temp_cookies_file(cookies);
-    let mut cmd = Command::new(&ytdlp_bin);
+    let mut cmd = Command::new(ytdlp_bin);
     cmd.args(["--no-playlist", "--no-warnings", "-J"]);
+    apply_js_runtime_args(&mut cmd, js_runtime);
     if let Some(ref cf) = cookie_file {
         cmd.args(["--cookies", &cf.0.to_string_lossy()]);
     }
@@ -288,17 +371,63 @@ pub async fn probe_ytdlp(url: &str, cookies: Option<&str>) -> Result<ProbeResult
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let msg = stderr.lines().last().unwrap_or("yt-dlp could not read this URL");
-        if msg.to_ascii_lowercase().contains("sign in to confirm")
-            || msg.to_ascii_lowercase().contains("not a bot")
-        {
-            return Err("YouTube requested sign-in verification. Open YouTube while signed in, reload the FluxDM extension, and click Download with FluxDM on the video.".to_string());
-        }
-        return Err(msg.to_string());
+        let err_line = stderr
+            .lines()
+            .rev()
+            .find(|l| l.trim_start().starts_with("ERROR:"))
+            .or_else(|| stderr.lines().rev().find(|l| !l.trim().is_empty()))
+            .unwrap_or("yt-dlp could not read this URL");
+        return Err(err_line.trim().to_string());
     }
 
-    let json: serde_json::Value = serde_json::from_slice(&output.stdout)
-        .map_err(|e| format!("failed to parse yt-dlp metadata: {}", e))?;
+    serde_json::from_slice(&output.stdout)
+        .map_err(|e| format!("failed to parse yt-dlp metadata: {}", e))
+}
+
+pub async fn probe_ytdlp(url: &str, cookies: Option<&str>) -> Result<ProbeResult, String> {
+    let Some(ytdlp_bin) = resolve_ytdlp() else {
+        return Err("yt-dlp was not found in PATH or bundled tools. Reinstall FluxDM or install yt-dlp.".to_string());
+    };
+
+    let js_runtime = resolve_js_runtime();
+    let has_cookies = cookies
+        .map(|c| c.trim().starts_with("# Netscape") && c.trim().len() >= 30)
+        .unwrap_or(false);
+
+    // Without a JS runtime (e.g. clean Windows PCs without Deno/Node), passing YouTube
+    // cookies forces web clients that drop video formats. Try cookie-free first in that
+    // case so `visionos` serves all formats, and fall back to cookies on bot/auth walls.
+    let attempt_order: Vec<bool> = if has_cookies && js_runtime.is_some() {
+        vec![true, false]
+    } else if has_cookies {
+        vec![false, true]
+    } else {
+        vec![false]
+    };
+
+    let mut last_err = String::new();
+    let mut json_opt: Option<serde_json::Value> = None;
+    for (idx, use_cookies) in attempt_order.iter().enumerate() {
+        let ck = if *use_cookies { cookies } else { None };
+        match run_ytdlp_probe_once(&ytdlp_bin, url, js_runtime.as_deref(), ck).await {
+            Ok(j) => {
+                json_opt = Some(j);
+                break;
+            }
+            Err(e) => {
+                let should_retry = idx + 1 < attempt_order.len()
+                    && (is_bot_or_auth_error(&e) || is_format_unavailable_error(&e));
+                last_err = e;
+                if !should_retry {
+                    break;
+                }
+            }
+        }
+    }
+
+    let Some(json) = json_opt else {
+        return Err(normalize_ytdlp_error(&last_err));
+    };
 
     let title = json
         .get("title")
@@ -394,6 +523,186 @@ pub fn parse_ytdlp_progress_line(line: &str) -> Option<(f64, Option<u64>, u64, O
     Some((pct.clamp(0.0, 100.0), total, speed, eta))
 }
 
+enum YtdlpAttemptOutcome {
+    Success,
+    Cancelled,
+    Failed(String),
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_ytdlp_download_once(
+    ytdlp_bin: &str,
+    item: &DownloadItem,
+    ctx: &crate::engine::RunContext,
+    format_spec: &str,
+    audio_only: bool,
+    out_template: &str,
+    speed_limit_bps: u64,
+    ffmpeg_path: &str,
+    js_runtime: Option<&str>,
+    cookies: Option<&str>,
+    latest_downloaded: &mut u64,
+    latest_total: &mut Option<u64>,
+) -> YtdlpAttemptOutcome {
+    let mut cmd = Command::new(ytdlp_bin);
+    cmd.args(["--newline", "--no-playlist", "--no-warnings", "--continue"]);
+    apply_js_runtime_args(&mut cmd, js_runtime);
+
+    if audio_only {
+        cmd.args(["-x", "--audio-format", "mp3", "-f", "bestaudio/best"]);
+    } else {
+        cmd.args(["-f", format_spec, "--merge-output-format", "mp4"]);
+    }
+
+    // Always prefer configured or bundled FFmpeg so merging works with zero system PATH setup!
+    if let Some(ff) = crate::hls::resolve_ffmpeg(ffmpeg_path) {
+        if ff != "ffmpeg" {
+            let ff_loc = Path::new(&ff)
+                .parent()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or(ff);
+            cmd.args(["--ffmpeg-location", &ff_loc]);
+        }
+    }
+    if speed_limit_bps > 0 {
+        let kbps = (speed_limit_bps / 1024).max(16);
+        cmd.args(["--limit-rate", &format!("{}K", kbps)]);
+    }
+    if let Some(ref r) = item.referer {
+        if !r.trim().is_empty() {
+            cmd.args(["--referer", r.trim()]);
+        }
+    }
+    if let Some(ref ua) = item.user_agent {
+        if !ua.trim().is_empty() {
+            cmd.args(["--user-agent", ua.trim()]);
+        }
+    }
+
+    // Pass Netscape cookies via short-lived temp file (auto-deleted when attempt finishes).
+    let cookie_file = write_temp_cookies_file(cookies);
+    if let Some(ref cf) = cookie_file {
+        cmd.args(["--cookies", &cf.0.to_string_lossy()]);
+    }
+
+    cmd.args(["-o", out_template, &item.url])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return YtdlpAttemptOutcome::Failed(format!("failed to launch yt-dlp: {}", e));
+        }
+    };
+
+    let _ = ctx
+        .db
+        .update_status(&item.id, DownloadStatus::Downloading, None);
+
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let last_err = Arc::new(tokio::sync::Mutex::new(String::new()));
+
+    let err_slot = last_err.clone();
+    let stderr_task = tokio::spawn(async move {
+        if let Some(se) = stderr {
+            let mut lines = BufReader::new(se).lines();
+            let mut fallback_line = String::new();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if trimmed.starts_with("ERROR:") {
+                    *err_slot.lock().await = trimmed.to_string();
+                } else {
+                    fallback_line = trimmed.to_string();
+                }
+            }
+            let mut slot = err_slot.lock().await;
+            if slot.is_empty() && !fallback_line.is_empty() {
+                *slot = fallback_line;
+            }
+        }
+    });
+
+    let mut cancel_rx = ctx.cancel_rx.clone();
+    let progress_tx = ctx.progress_tx.clone();
+    let item_id = item.id.clone();
+
+    if let Some(so) = stdout {
+        let mut lines = BufReader::new(so).lines();
+        loop {
+            tokio::select! {
+                _ = cancel_rx.changed() => {
+                    if *cancel_rx.borrow() {
+                        cancelled.store(true, Ordering::Relaxed);
+                        let _ = child.kill().await;
+                        break;
+                    }
+                }
+                line_res = lines.next_line() => {
+                    match line_res {
+                        Ok(Some(line)) => {
+                            if let Some((pct, tot_opt, speed, eta)) = parse_ytdlp_progress_line(&line) {
+                                let total_for_pct = tot_opt.or(*latest_total);
+                                if let Some(t) = total_for_pct {
+                                    *latest_total = Some(t);
+                                    *latest_downloaded = ((pct / 100.0) * t as f64) as u64;
+                                }
+                                let seg_end = latest_total.unwrap_or(100).max(1);
+                                let seg_cur = if latest_total.is_some() {
+                                    *latest_downloaded
+                                } else {
+                                    pct as u64
+                                };
+                                let _ = progress_tx.send(DownloadProgressItem {
+                                    id: item_id.clone(),
+                                    downloaded_bytes: *latest_downloaded,
+                                    total_size: *latest_total,
+                                    speed,
+                                    eta_seconds: eta,
+                                    active_connections: 1,
+                                    status: DownloadStatus::Downloading,
+                                    segments: vec![SegmentRecord {
+                                        id: 0,
+                                        start: 0,
+                                        current: seg_cur,
+                                        end: seg_end.saturating_sub(1),
+                                        state: SegmentState::Active,
+                                        speed,
+                                    }],
+                                });
+                            }
+                        }
+                        Ok(None) | Err(_) => break,
+                    }
+                }
+            }
+        }
+    }
+
+    let status = child.wait().await;
+    drop(cookie_file);
+    let _ = stderr_task.await;
+
+    if cancelled.load(Ordering::Relaxed) || *cancel_rx.borrow() {
+        return YtdlpAttemptOutcome::Cancelled;
+    }
+
+    match status {
+        Ok(s) if s.success() => YtdlpAttemptOutcome::Success,
+        _ => YtdlpAttemptOutcome::Failed(last_err.lock().await.clone()),
+    }
+}
+
 pub async fn run_ytdlp_download(
     item: DownloadItem,
     ctx: crate::engine::RunContext,
@@ -433,192 +742,103 @@ pub async fn run_ytdlp_download(
         .to_string_lossy()
         .to_string();
 
-    let mut cmd = Command::new(&ytdlp_bin);
-    cmd.args(["--newline", "--no-playlist", "--no-warnings", "--continue"]);
+    let js_runtime = resolve_js_runtime();
+    let has_cookies = item
+        .cookies
+        .as_deref()
+        .map(|c| c.trim().starts_with("# Netscape") && c.trim().len() >= 30)
+        .unwrap_or(false);
 
-    if audio_only {
-        cmd.args(["-x", "--audio-format", "mp3", "-f", "bestaudio/best"]);
+    // Build fallback plan:
+    // - With a JS runtime, cookies work across all clients; fall back cookie-free if needed.
+    // - Without a JS runtime, passing cookies triggers YouTube's web client and drops video
+    //   formats ("Requested format is not available"), so try cookie-free first and retry
+    //   with cookies only on bot/auth walls.
+    // - On format-unavailable errors, also retry with the universal `bv*+ba/b/best` selector.
+    let mut attempts: Vec<(bool, String)> = Vec::new();
+    let universal_fmt = "bv*+ba/b/best".to_string();
+    if has_cookies && js_runtime.is_some() {
+        attempts.push((true, format_spec.clone()));
+        attempts.push((false, format_spec.clone()));
+    } else if has_cookies {
+        attempts.push((false, format_spec.clone()));
+        attempts.push((true, format_spec.clone()));
     } else {
-        cmd.args(["-f", &format_spec, "--merge-output-format", "mp4"]);
+        attempts.push((false, format_spec.clone()));
     }
-
-    // Always prefer configured or bundled FFmpeg so merging works with zero system PATH setup!
-    if let Some(ff) = crate::hls::resolve_ffmpeg(&ffmpeg_path) {
-        if ff != "ffmpeg" {
-            let ff_loc = Path::new(&ff)
-                .parent()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or(ff);
-            cmd.args(["--ffmpeg-location", &ff_loc]);
+    if !audio_only && format_spec != universal_fmt {
+        attempts.push((false, universal_fmt.clone()));
+        if has_cookies && js_runtime.is_some() {
+            attempts.push((true, universal_fmt));
         }
     }
-    if speed_limit_bps > 0 {
-        let kbps = (speed_limit_bps / 1024).max(16);
-        cmd.args(["--limit-rate", &format!("{}K", kbps)]);
-    }
-    if let Some(ref r) = item.referer {
-        if !r.trim().is_empty() {
-            cmd.args(["--referer", r.trim()]);
-        }
-    }
-    if let Some(ref ua) = item.user_agent {
-        if !ua.trim().is_empty() {
-            cmd.args(["--user-agent", ua.trim()]);
-        }
-    }
-
-    // Pass Netscape cookies via short-lived temp file (auto-deleted when download finishes).
-    let cookie_file = write_temp_cookies_file(item.cookies.as_deref());
-    if let Some(ref cf) = cookie_file {
-        cmd.args(["--cookies", &cf.0.to_string_lossy()]);
-    }
-
-    cmd.args(["-o", &out_template, &item.url])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-
-    #[cfg(target_os = "windows")]
-    {
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            let msg = format!("failed to launch yt-dlp: {}", e);
-            let _ = ctx
-                .db
-                .update_status(&item.id, DownloadStatus::Failed, Some(&msg));
-            return EngineOutcome::Failed { message: msg };
-        }
-    };
-
-    let _ = ctx
-        .db
-        .update_status(&item.id, DownloadStatus::Downloading, None);
-
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let last_err = Arc::new(tokio::sync::Mutex::new(String::new()));
-
-    let err_slot = last_err.clone();
-    let stderr_task = tokio::spawn(async move {
-        if let Some(se) = stderr {
-            let mut lines = BufReader::new(se).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
-                if !line.trim().is_empty() {
-                    *err_slot.lock().await = line;
-                }
-            }
-        }
-    });
 
     let mut latest_downloaded = item.downloaded_bytes;
     let mut latest_total = item.total_size;
-    let mut cancel_rx = ctx.cancel_rx.clone();
-    let progress_tx = ctx.progress_tx.clone();
-    let item_id = item.id.clone();
+    let mut last_err = String::new();
 
-    if let Some(so) = stdout {
-        let mut lines = BufReader::new(so).lines();
-        loop {
-            tokio::select! {
-                _ = cancel_rx.changed() => {
-                    if *cancel_rx.borrow() {
-                        cancelled.store(true, Ordering::Relaxed);
-                        let _ = child.kill().await;
-                        break;
-                    }
-                }
-                line_res = lines.next_line() => {
-                    match line_res {
-                        Ok(Some(line)) => {
-                            if let Some((pct, tot_opt, speed, eta)) = parse_ytdlp_progress_line(&line) {
-                                let total_for_pct = tot_opt.or(latest_total);
-                                if let Some(t) = total_for_pct {
-                                    latest_total = Some(t);
-                                    latest_downloaded = ((pct / 100.0) * t as f64) as u64;
-                                }
-                                let seg_end = latest_total.unwrap_or(100).max(1);
-                                let seg_cur = if latest_total.is_some() {
-                                    latest_downloaded
-                                } else {
-                                    pct as u64
-                                };
-                                let _ = progress_tx.send(DownloadProgressItem {
-                                    id: item_id.clone(),
-                                    downloaded_bytes: latest_downloaded,
-                                    total_size: latest_total,
-                                    speed,
-                                    eta_seconds: eta,
-                                    active_connections: 1,
-                                    status: DownloadStatus::Downloading,
-                                    segments: vec![SegmentRecord {
-                                        id: 0,
-                                        start: 0,
-                                        current: seg_cur,
-                                        end: seg_end.saturating_sub(1),
-                                        state: SegmentState::Active,
-                                        speed,
-                                    }],
-                                });
-                            }
-                        }
-                        Ok(None) | Err(_) => break,
-                    }
-                }
-            }
-        }
-    }
-
-    let status = child.wait().await;
-    drop(cookie_file);
-    let _ = stderr_task.await;
-
-    if cancelled.load(Ordering::Relaxed) || *cancel_rx.borrow() {
-        let _ = ctx
-            .db
-            .save_progress_and_segments(&item.id, latest_downloaded, latest_total, &[]);
-        let _ = ctx.db.update_status(&item.id, DownloadStatus::Paused, None);
-        return EngineOutcome::Paused {
-            downloaded_bytes: latest_downloaded,
+    for (idx, (use_cookies, fmt)) in attempts.iter().enumerate() {
+        let ck = if *use_cookies {
+            item.cookies.as_deref()
+        } else {
+            None
         };
-    }
-
-    match status {
-        Ok(s) if s.success() => {
-            let final_size = std::fs::metadata(full_path)
-                .map(|m| m.len())
-                .unwrap_or(latest_downloaded);
-            let _ = ctx
-                .db
-                .save_progress_and_segments(&item.id, final_size, Some(final_size), &[]);
-            let _ = ctx
-                .db
-                .update_status(&item.id, DownloadStatus::Completed, None);
-            EngineOutcome::Completed {
-                downloaded_bytes: final_size,
-                total_size: Some(final_size),
+        match run_ytdlp_download_once(
+            &ytdlp_bin,
+            &item,
+            &ctx,
+            fmt,
+            audio_only,
+            &out_template,
+            speed_limit_bps,
+            &ffmpeg_path,
+            js_runtime.as_deref(),
+            ck,
+            &mut latest_downloaded,
+            &mut latest_total,
+        )
+        .await
+        {
+            YtdlpAttemptOutcome::Success => {
+                let final_size = std::fs::metadata(full_path)
+                    .map(|m| m.len())
+                    .unwrap_or(latest_downloaded);
+                let _ = ctx
+                    .db
+                    .save_progress_and_segments(&item.id, final_size, Some(final_size), &[]);
+                let _ = ctx
+                    .db
+                    .update_status(&item.id, DownloadStatus::Completed, None);
+                return EngineOutcome::Completed {
+                    downloaded_bytes: final_size,
+                    total_size: Some(final_size),
+                };
+            }
+            YtdlpAttemptOutcome::Cancelled => {
+                let _ = ctx
+                    .db
+                    .save_progress_and_segments(&item.id, latest_downloaded, latest_total, &[]);
+                let _ = ctx.db.update_status(&item.id, DownloadStatus::Paused, None);
+                return EngineOutcome::Paused {
+                    downloaded_bytes: latest_downloaded,
+                };
+            }
+            YtdlpAttemptOutcome::Failed(err) => {
+                let should_retry = idx + 1 < attempts.len()
+                    && (is_bot_or_auth_error(&err) || is_format_unavailable_error(&err));
+                last_err = err;
+                if !should_retry {
+                    break;
+                }
             }
         }
-        _ => {
-            let e_text = last_err.lock().await.clone();
-            let msg = if e_text.to_ascii_lowercase().contains("sign in to confirm")
-                || e_text.to_ascii_lowercase().contains("not a bot")
-            {
-                "YouTube requested sign-in verification. Grab the video using the FluxDM browser extension while signed into YouTube.".to_string()
-            } else if e_text.is_empty() {
-                "yt-dlp download failed".to_string()
-            } else {
-                e_text
-            };
-            let _ = ctx
-                .db
-                .update_status(&item.id, DownloadStatus::Failed, Some(&msg));
-            EngineOutcome::Failed { message: msg }
-        }
     }
+
+    let msg = normalize_ytdlp_error(&last_err);
+    let _ = ctx
+        .db
+        .update_status(&item.id, DownloadStatus::Failed, Some(&msg));
+    EngineOutcome::Failed { message: msg }
 }
 
 #[cfg(test)]

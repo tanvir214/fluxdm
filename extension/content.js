@@ -364,10 +364,10 @@
           menu.appendChild(n);
         }
         const list = [
-          { url: targetUrl, fileName: baseName, label: "Best Quality · MP4", badge: "HD", isYtdlp: true, ytdlpFormat: "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b" },
-          { url: targetUrl, fileName: baseName, label: "1080p HD · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]/b" },
-          { url: targetUrl, fileName: baseName, label: "720p HD · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b" },
-          { url: targetUrl, fileName: baseName, label: "480p · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=480][ext=mp4]+ba[ext=m4a]/b[height<=480]/b" },
+          { url: targetUrl, fileName: baseName, label: "Best Quality · MP4", badge: "HD", isYtdlp: true, ytdlpFormat: "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b" },
+          { url: targetUrl, fileName: baseName, label: "1080p HD · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/bv*+ba/b" },
+          { url: targetUrl, fileName: baseName, label: "720p HD · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/bv*[height<=720]+ba/bv*+ba/b" },
+          { url: targetUrl, fileName: baseName, label: "480p · MP4", badge: "MP4", isYtdlp: true, ytdlpFormat: "bv*[height<=480][ext=mp4]+ba[ext=m4a]/b[height<=480][ext=mp4]/bv*[height<=480]+ba/bv*+ba/b" },
           { url: targetUrl, fileName: baseName.replace(/\.mp4$/i, ".mp3"), label: "Audio Only · MP3", badge: "MP3", isYtdlp: true, ytdlpFormat: "audio:mp3" },
         ];
         for (const c of list) {

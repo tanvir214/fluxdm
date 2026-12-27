@@ -451,7 +451,7 @@ export default function App() {
             className="inline-flex items-center gap-1 hover:text-sky-300 cursor-pointer"
             title="About FluxDM"
           >
-            <span>v0.9.4</span>
+            <span>v0.9.5</span>
           </button>
         </div>
 

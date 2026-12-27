@@ -7,7 +7,7 @@
   </p>
   <p>
     <a href="https://github.com/tanvir214/fluxdm/releases/latest">
-      <img src="https://img.shields.io/badge/release-v0.9.4-0ea5e9?style=flat-square" alt="Release v0.9.4" />
+      <img src="https://img.shields.io/badge/release-v0.9.5-0ea5e9?style=flat-square" alt="Release v0.9.5" />
     </a>
     <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1e293b?style=flat-square" alt="Platform Windows x64" />
     <img src="https://img.shields.io/badge/engine-Rust%20%2B%20Tokio-f97316?style=flat-square" alt="Rust + Tokio" />
@@ -22,7 +22,7 @@
 
 ## Download & Install
 
-1. Go to the [**Releases**](https://github.com/tanvir214/fluxdm/releases) page and download **`FluxDM_0.9.4_x64-setup.exe`** (~83 MB).
+1. Go to the [**Releases**](https://github.com/tanvir214/fluxdm/releases) page and download **`FluxDM_0.9.5_x64-setup.exe`** (~83 MB).
 2. Run the installer — **FFmpeg** and standalone **yt-dlp** are already bundled inside, so no extra setup is required.
 3. *(Optional)* Load the included Chrome/Edge browser extension from the [`extension/`](extension/) folder (see below).
 

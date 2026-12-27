@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9.5 — 2026-12-28
+- **Fix (YouTube):** Fixed *"Requested format is not available"* on Windows PCs without Deno/Node. FluxDM now auto-detects `deno` / `node` / `bun` for `yt-dlp`'s EJS solver; when none is installed, it tries cookie-free extraction first (so YouTube's `visionos` client returns all MP4 formats) and retries with cookies only on bot/auth walls.
+- **Fix (YouTube):** Added automatic fallback to `bv*+ba/b/best` on format-unavailable errors, improved stderr `ERROR:` extraction, and broadened extension fallback format selectors (`extension/content.js`).
+- **Project:** Added `GPL-3.0` `LICENSE`, SignPath Foundation Code Signing Policy & Privacy Policy, `publisher: "Tanvir"` metadata, and GitHub Actions release workflow (`.github/workflows/release.yml`).
+
 ## v0.9.4 — 2026-12-27
 - **Feature (Single Instance):** Enforced single-instance mode via `tauri-plugin-single-instance` — launching FluxDM again restores and focuses the existing window (even from the system tray) instead of opening a second copy.
 - **Feature (Background Probing & Failure Alerts):** Clicking **Start Download** in the download popup now enqueues immediately and runs all HTTP/HLS/`yt-dlp` probing in the background (IDM-style). Failed probes/downloads emit `downloads:failed` and show a bottom-right **Download Failed** alert card with **Refresh Link**, **Retry**, and **Dismiss**.

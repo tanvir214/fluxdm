@@ -1,6 +1,6 @@
 [package]
 name = "fluxdm"
-version = "0.9.4"
+version = "0.9.5"
 description = "FluxDM — Fast Multi-Segment Download Manager"
 authors = ["Tanvir"]
 license = "GPL-3.0-only"
